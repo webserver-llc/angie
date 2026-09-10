@@ -206,6 +206,7 @@ sub has_module($) {
 			=> '--with-http_auth_request_module',
 		realip	=> '--with-http_realip_module',
 		sub	=> '--with-http_sub_module',
+		http_json	=> '--with-http_json_module',
 		acme	=> '--with-http_acme_module',
 		debug   => '--with-debug',
 		quic_bpf=> '(?s)^(?!.*--without-quic_bpf_module)',
@@ -336,6 +337,7 @@ sub has_module($) {
 	my $module = $modules{$feature};
 	if (defined $module && defined $ENV{TEST_ANGIE_GLOBALS}) {
 		$re = qr/load_module\s+[^;]*\Q$module\E[-\w]*\.so\s*;/;
+
 		return 1 if $ENV{TEST_ANGIE_GLOBALS} =~ $re;
 	}
 
@@ -1337,7 +1339,7 @@ sub test_globals_http() {
 		if $ENV{TEST_ANGIE_GLOBALS_HTTP};
 
 	$s .= "%%AUTO_GENERATED_API%%"
-		unless $self->{_api_added};
+		unless $self->{_api_added} || $self->{_api_skipped};
 
 	$self->{_test_globals_http} = $s;
 }

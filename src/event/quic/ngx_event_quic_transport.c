@@ -615,9 +615,15 @@ ngx_quic_payload_size(ngx_quic_header_t *pkt, size_t pkt_len)
         return pkt_len - len;
     }
 
-    /* flags, version, dcid and scid with lengths and zero-length token */
-    len = 5 + 2 + pkt->dcid.len + pkt->scid.len
-          + (pkt->level == NGX_QUIC_ENCRYPTION_INITIAL ? 1 : 0);
+    /* flags, version, dcid and scid with lengths */
+    len = 5 + 2 + pkt->dcid.len + pkt->scid.len;
+
+    if (pkt->level == NGX_QUIC_ENCRYPTION_INITIAL) {
+
+        /* token length and token */
+
+        len += ngx_quic_varint_len(pkt->token.len) + pkt->token.len;
+    }
 
     if (len > pkt_len) {
         return 0;

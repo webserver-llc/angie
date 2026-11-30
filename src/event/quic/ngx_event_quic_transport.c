@@ -96,6 +96,7 @@ static size_t ngx_quic_create_long_header(ngx_quic_header_t *pkt, u_char *out,
     u_char **pnp);
 static size_t ngx_quic_create_short_header(ngx_quic_header_t *pkt, u_char *out,
     u_char **pnp);
+static size_t ngx_quic_header_size(ngx_quic_header_t *pkt, size_t rem_len);
 
 static ngx_int_t ngx_quic_frame_allowed(ngx_quic_header_t *pkt,
     ngx_uint_t frame_type);
@@ -605,14 +606,45 @@ ngx_quic_payload_size(ngx_quic_header_t *pkt, size_t pkt_len)
 {
     size_t  len;
 
+    /*
+     * pkt_len is an upper bound of the 'remainder' packet length
+     * (see RFC 9000, 17.2)
+     */
+
+    len = ngx_quic_header_size(pkt, pkt_len) + NGX_QUIC_TAG_LEN;
+
+    if (len > pkt_len) {
+        return 0;
+    }
+
+    return pkt_len - len;
+}
+
+
+/*
+ * computes the packet header size, including the packet number;
+ * rem_len is the packet length covered by the Length field of long packets;
+ * Retry packets (RFC 9000, 17.2.5) have neither a Length field
+ * nor a packet number
+ */
+
+static size_t
+ngx_quic_header_size(ngx_quic_header_t *pkt, size_t rem_len)
+{
+    size_t  len;
+
+    if (ngx_quic_pkt_retry(pkt->flags)) {
+
+        /* flags, version, dcid, scid and token */
+
+        return 1 + 4 + 1 + pkt->dcid.len + 1 + pkt->scid.len + pkt->token.len;
+    }
+
     if (ngx_quic_short_pkt(pkt->flags)) {
 
-        len = 1 + pkt->dcid.len + pkt->num_len + NGX_QUIC_TAG_LEN;
-        if (len > pkt_len) {
-            return 0;
-        }
+        /* flags, dcid and packet number */
 
-        return pkt_len - len;
+        return 1 + pkt->dcid.len + pkt->num_len;
     }
 
     /* flags, version, dcid and scid with lengths */
@@ -625,19 +657,10 @@ ngx_quic_payload_size(ngx_quic_header_t *pkt, size_t pkt_len)
         len += ngx_quic_varint_len(pkt->token.len) + pkt->token.len;
     }
 
-    if (len > pkt_len) {
-        return 0;
-    }
+    /* length and packet number */
+    len += ngx_quic_varint_len(rem_len) + pkt->num_len;
 
-    /* (pkt_len - len) is 'remainder' packet length (see RFC 9000, 17.2) */
-    len += ngx_quic_varint_len(pkt_len - len)
-           + pkt->num_len + NGX_QUIC_TAG_LEN;
-
-    if (len > pkt_len) {
-        return 0;
-    }
-
-    return pkt_len - len;
+    return len;
 }
 
 
@@ -654,19 +677,13 @@ static size_t
 ngx_quic_create_long_header(ngx_quic_header_t *pkt, u_char *out,
     u_char **pnp)
 {
-    size_t   rem_len, tlen;
+    size_t   rem_len;
     u_char  *p, *start;
-
-    tlen = (pkt->level != NGX_QUIC_ENCRYPTION_INITIAL)
-                        ? 0
-                        : ngx_quic_varint_len(pkt->token.len) + pkt->token.len;
 
     rem_len = pkt->num_len + pkt->payload.len + NGX_QUIC_TAG_LEN;
 
     if (out == NULL) {
-        return 5 + 2 + pkt->dcid.len + pkt->scid.len
-               + ngx_quic_varint_len(rem_len) + pkt->num_len
-               + tlen;
+        return ngx_quic_header_size(pkt, rem_len);
     }
 
     p = start = out;
@@ -719,7 +736,7 @@ ngx_quic_create_short_header(ngx_quic_header_t *pkt, u_char *out,
     u_char  *p, *start;
 
     if (out == NULL) {
-        return 1 + pkt->dcid.len + pkt->num_len;
+        return ngx_quic_header_size(pkt, 0);
     }
 
     p = start = out;

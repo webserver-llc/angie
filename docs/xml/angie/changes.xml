@@ -125,6 +125,20 @@ Thanks to Andrey Kuvshinov for the vulnerability report.
 
 <change type="security">
 <para lang="ru">
+при получении запоздалого QUIC Retry-пакета для HTTP/3-соединения
+с проксируемым сервером, находящегося в режиме keepalive, обработка
+могла приводить к падению рабочего процесса.<br/>
+Спасибо Андрею Кувшинову за сообщение об уязвимости.
+</para>
+<para lang="en">
+processing of a late QUIC Retry packet received for a keepalive HTTP/3
+connection to a proxied server might cause a worker process crash.<br/>
+Thanks to Andrey Kuvshinov for the vulnerability report.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
 при использовании HTTP/3 обработка специально созданных сообщений клиента
 могла приводить к падению рабочего процесса;
 Спасибо Андрею Кувшинову за сообщение об уязвимости.

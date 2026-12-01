@@ -1382,7 +1382,9 @@ ngx_quic_handle_packet(ngx_connection_t *c, ngx_quic_conf_t *conf,
             if (qc->client) {
 
                 if (ngx_quic_pkt_retry(pkt->flags)) {
-                    if (qc->retry_handled) {
+                    if (qc->closing || qc->retry_handled || qc->server_id_known
+                        || (c->ssl && c->ssl->handshaked))
+                    {
                         ngx_log_debug0(NGX_LOG_DEBUG_EVENT, c->log, 0,
                                        "quic client extra retry ignored");
                         return NGX_DONE;

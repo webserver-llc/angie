@@ -414,7 +414,7 @@ ngx_quic_client_start(ngx_connection_t *c, ngx_quic_header_t *pkt)
         goto start;
     }
 
-    if (pkt->token.len <= 16) {
+    if (pkt->token.len <= NGX_QUIC_RETRY_ITAG_LEN) {
         /*
          * A client MUST discard a Retry packet with a zero-length
          * Retry Token field.
@@ -448,7 +448,7 @@ ngx_quic_client_start(ngx_connection_t *c, ngx_quic_header_t *pkt)
     qc->path->cid->len = pkt->scid.len;
     qc->server_id_known = 1;
 
-    qc->client_retry.len = pkt->token.len - 16;
+    qc->client_retry.len = pkt->token.len - NGX_QUIC_RETRY_ITAG_LEN;
 
     qc->client_retry.data = ngx_pnalloc(c->pool,
                                         qc->client_retry.len);

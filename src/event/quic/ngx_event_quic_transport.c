@@ -482,7 +482,7 @@ ngx_quic_parse_long_header_v1(ngx_quic_header_t *pkt)
 
         pkt->token.len = end - p;
 
-        if (pkt->token.len < 17) {
+        if (pkt->token.len < NGX_QUIC_RETRY_ITAG_LEN + 1) {
             ngx_log_error(NGX_LOG_INFO, pkt->log, 0,
                           "quic retry packet too small");
             return NGX_ERROR;

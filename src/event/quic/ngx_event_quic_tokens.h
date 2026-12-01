@@ -22,6 +22,13 @@
  */
 #define NGX_QUIC_MAX_NEW_TOKEN  (NGX_QUIC_MAX_TOKEN_SIZE * 2)
 
+/*
+ * Retry Integrity Tag is a fixed 16-byte field appended to a Retry
+ * packet (RFC 9000, 17.2.5); the tag is an AES-128-GCM authentication
+ * tag over a pseudo-packet (RFC 9001, 5.8)
+ */
+#define NGX_QUIC_RETRY_ITAG_LEN              16
+
 #define NGX_QUIC_AES_256_GCM_IV_LEN          12
 #define NGX_QUIC_AES_256_GCM_TAG_LEN         16
 

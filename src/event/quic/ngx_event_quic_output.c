@@ -678,6 +678,7 @@ ngx_quic_output_packet(ngx_connection_t *c, ngx_quic_send_ctx_t *ctx,
     pkt.payload.len = len;
 
     res.data = data;
+    res.len = max;
 
     ngx_quic_log_packet(c->log, &pkt);
 
@@ -1090,6 +1091,7 @@ ngx_quic_send_early_cc(ngx_connection_t *c, ngx_quic_header_t *inpkt,
     pkt.payload.len = len;
 
     res.data = dst;
+    res.len = sizeof(dst);
 
     ngx_quic_log_packet(c->log, &pkt);
 
@@ -1152,6 +1154,7 @@ ngx_quic_send_retry(ngx_connection_t *c, ngx_quic_conf_t *conf,
     pkt.token = token;
 
     res.data = buf;
+    res.len = sizeof(buf);
 
     if (ngx_quic_encrypt(&pkt, &res) != NGX_OK) {
         return NGX_ERROR;
@@ -1406,6 +1409,7 @@ ngx_quic_frame_sendto(ngx_connection_t *c, ngx_quic_frame_t *frame,
     pkt.payload.len = len;
 
     res.data = dst;
+    res.len = sizeof(dst);
 
     ngx_quic_log_packet(c->log, &pkt);
 

@@ -938,10 +938,18 @@ ngx_quic_create_packet(ngx_quic_header_t *pkt, ngx_str_t *res)
     ngx_quic_secret_t  *secret;
     u_char              nonce[NGX_QUIC_IV_LEN], mask[NGX_QUIC_HP_LEN];
 
+    ad.len = ngx_quic_create_header(pkt, NULL, &pnp);
+    out.len = pkt->payload.len + NGX_QUIC_TAG_LEN;
+
+    if (ad.len + out.len > res->len) {
+        ngx_log_error(NGX_LOG_ALERT, pkt->log, 0,
+                      "quic packet overflow: %uz > %uz", ad.len + out.len,
+                      res->len);
+        return NGX_ERROR;
+    }
+
     ad.data = res->data;
     ad.len = ngx_quic_create_header(pkt, ad.data, &pnp);
-
-    out.len = pkt->payload.len + NGX_QUIC_TAG_LEN;
     out.data = res->data + ad.len;
 
 #ifdef NGX_QUIC_DEBUG_CRYPTO
@@ -1029,6 +1037,15 @@ ngx_quic_create_retry_packet(ngx_quic_header_t *pkt, ngx_str_t *res)
 {
     u_char     *start;
     ngx_str_t   ad, itag;
+
+    ad.len = ngx_quic_create_retry_itag(pkt, NULL, &start)
+             + NGX_QUIC_RETRY_ITAG_LEN;
+
+    if (ad.len > res->len) {
+        ngx_log_error(NGX_LOG_ALERT, pkt->log, 0,
+                      "quic packet overflow: %uz > %uz", ad.len, res->len);
+        return NGX_ERROR;
+    }
 
     ad.data = res->data;
     ad.len = ngx_quic_create_retry_itag(pkt, ad.data, &start);

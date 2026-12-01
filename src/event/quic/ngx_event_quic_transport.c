@@ -772,6 +772,11 @@ ngx_quic_create_retry_itag(ngx_quic_header_t *pkt, u_char *out,
 {
     u_char  *p;
 
+    if (out == NULL) {
+        /* the pseudo-packet ODCID is not packet data (RFC 9001, 5.8) */
+        return 1 + pkt->odcid.len + ngx_quic_header_size(pkt, 0);
+    }
+
     p = out;
 
     *p++ = pkt->odcid.len;

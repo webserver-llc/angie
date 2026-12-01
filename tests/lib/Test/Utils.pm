@@ -79,13 +79,16 @@ sub get_json {
 
 # poll the $url until it returns the expected values
 sub get_json_stable {
-	my ($url, $want, $name) = @_;
+	my ($url, $want, $name, $delay) = @_;
+
+	$delay //= 1;
+	my $beat = 0.02;
 
 	my $j;
-	for (1 .. 50) {
+	for (1 .. int($delay / $beat)) {
 		$j = get_json($url);
 		last if eq_deeply($j, $want);
-		select undef, undef, undef, 0.02;
+		select undef, undef, undef, $beat;
 	}
 	cmp_deeply($j, $want, $name);
 

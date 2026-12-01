@@ -9,7 +9,7 @@
 use warnings;
 use strict;
 
-use Test::Deep qw/cmp_deeply/;
+use Test::Deep qw/cmp_deeply re/;
 use Test::More;
 
 BEGIN { use FindBin; chdir($FindBin::Bin); }
@@ -19,7 +19,7 @@ use Test::API qw/%STATUS_ZONES fill_status_zone check_status_zone
 	check_no_status_zone/;
 use Test::Nginx;
 use Test::Nginx::Stream qw/stream/;
-use Test::Utils qw/get_json :re/;
+use Test::Utils qw/get_json get_json_stable getconn wait_for :re/;
 
 ###############################################################################
 
@@ -28,7 +28,7 @@ select STDOUT; $| = 1;
 
 my $t = Test::Nginx->new()->has(qw/http_api stream stream_ssl_preread/)
 	->has(qw/stream_ssl stream_return stream_map socket_ssl_sni stream_pass/)
-	->has(qw/rewrite sni/)
+	->has(qw/stream_access stream_limit_conn rewrite sni/)
 	->has_daemon('openssl')
 	->write_file_expand('nginx.conf', <<'EOF');
 
@@ -223,6 +223,72 @@ stream {
 
         return "OK";
     }
+
+    server {
+        listen 127.0.0.1:8096 ssl;
+        status_zone ssl_timedout;
+
+        ssl_certificate rsa.crt;
+        ssl_certificate_key rsa.key;
+
+        ssl_handshake_timeout 1s;
+
+        return "OK";
+    }
+
+    server {
+        listen 127.0.0.1:8097 ssl;
+        status_zone ssl_failed;
+
+        ssl_reject_handshake on;
+
+        ssl_certificate rsa.crt;
+        ssl_certificate_key rsa.key;
+
+        return "OK";
+    }
+
+    server {
+        listen 127.0.0.1:8098 ssl;
+        status_zone ssl_reuses;
+
+        ssl_certificate rsa.crt;
+        ssl_certificate_key rsa.key;
+
+        return "OK";
+    }
+    server { # for TLSv1.3 test
+        listen 127.0.0.1:8099 ssl;
+
+        ssl_certificate rsa.crt;
+        ssl_certificate_key rsa.key;
+
+        return "OK";
+    }
+
+    server {
+        listen 127.0.0.1:8100;
+        status_zone forbidden;
+
+        deny all;
+
+        return "OK";
+    }
+
+    server {
+        listen 127.0.0.1:8101;
+        status_zone bad_gateway;
+        proxy_pass 127.0.0.1:1;   # port unlikely to accept connections
+        proxy_connect_timeout 1s;
+    }
+
+    limit_conn_zone $binary_remote_addr zone=conn_zone:1m;
+    server {
+        listen 127.0.0.1:8102;
+        status_zone service_unavailable;
+        limit_conn conn_zone 1;
+        proxy_pass 127.0.0.1:8094;
+    }
 }
 
 EOF
@@ -260,6 +326,14 @@ my %test_cases = (
 	'sni_preread zone'      => \&test_sni_preread_zone,
 	'sni_pass zone'         => \&test_sni_pass_zone,
 	'long zone'             => \&test_long_zone,
+
+	# counters
+	'ssl_timedout'        => \&test_ssl_timedout,
+	'ssl_failed'          => \&test_ssl_failed,
+	'ssl_reuses'          => \&test_ssl_reuses,
+	'forbidden'           => \&test_forbidden,
+	'bad_gateway'         => \&test_bad_gateway,
+	'service_unavailable' => \&test_service_unavailable,
 );
 
 $t->plan(scalar(keys(%test_cases)) + 2);
@@ -274,10 +348,12 @@ my $long_sni = (('a' x 60) . '.') x 4 . 'a' x 7;
 
 subtest 'check initial state' => sub {
 	fill_status_zone('stream', $_)
-		for (qw(sni sni_pass server_cert_type long));
+		for (qw(sni sni_pass server_cert_type long ssl_timedout ssl_failed
+			ssl_reuses));
 
 	fill_status_zone('stream', $_, {ssl => undef})
-		for (qw(sni_preread remote_addr));
+		for (qw(sni_preread remote_addr forbidden bad_gateway
+			service_unavailable));
 
 	my $got = get_json('/status/stream/server_zones/');
 	cmp_deeply($got, $STATUS_ZONES{stream}, 'status zones - initial state');
@@ -506,6 +582,215 @@ sub test_remote_addr_zone {
 }
 
 ###############################################################################
+# Tests for counters that are always zero in the main test scenarios.
+
+sub test_ssl_timedout {
+	my $s = IO::Socket::INET->new(
+		PeerAddr => '127.0.0.1',
+		PeerPort => port(8096),
+		Proto    => 'tcp',
+	) or die "Can't connect: $!";
+
+	# wait for ssl_handshake_timeout and a bit more
+	get_json_stable('/status/stream/server_zones/ssl_timedout/ssl/timedout',
+		$POSITIVE_NUM, 'ssl.timedout recorded', 3);
+
+	close $s;
+
+	my $got = get_json('/status/stream/server_zones/');
+
+	check_status_zone('stream', 'ssl_timedout', $got,
+		{
+			connections => {total => 1},
+			sessions    => {internal_error => 1},
+			ssl         => {timedout => 1}
+		},
+		'ssl timedout > 0'
+	);
+}
+
+sub test_ssl_failed {
+	my $s = stream(
+		PeerAddr => '127.0.0.1',
+		PeerPort => port(8097),
+		SSL      => 1,
+		SSL_hostname => 'localhost', # reject via the normal path, not via no-SNI
+	);
+
+	TODO: {
+		my $builder = Test::More->builder;
+		my $old_exported_to = $builder->exported_to;
+		$builder->exported_to('main');
+
+		local $TODO = 'incorrect SSL statistics for failed handshakes';
+
+		my $condition = sub {
+			my $j = get_json('/status/stream/server_zones/ssl_failed/');
+			return $j->{ssl}{failed} >= 1
+				&& $j->{sessions}{internal_error} >= 1;
+		};
+		wait_for($condition, 'ssl.failed recorded', 3);
+
+		my $got = get_json('/status/stream/server_zones/');
+		my $ok = check_status_zone('stream', 'ssl_failed', $got,
+			{
+				connections => {total => 1},
+				sessions    => {internal_error => 1},
+				ssl         => {failed => 1}
+			},
+			'ssl failed > 0'
+		);
+
+		unless ($ok) {
+			$STATUS_ZONES{stream}{ssl_failed} = $got->{ssl_failed};
+		}
+
+		$builder->exported_to($old_exported_to);
+	}
+}
+
+sub test_ssl_reuses {
+	my $t = shift;
+
+	# Establish session, then reuse it
+
+	my $s1 = stream(
+		PeerAddr => '127.0.0.1',
+		PeerPort => port(8098),
+		SSL      => 1,
+		SSL_session_cache_size => 100
+	);
+	like($s1->read(), qr/OK/, 'reuses_zone: initial connect');
+
+	TODO: {
+		my $builder = Test::More->builder;
+		my $old_exported_to = $builder->exported_to;
+		$builder->exported_to('main');
+
+		my $has_tls13 = test_tls13();
+		local $TODO = 'no session tickets' unless $t->has_module('tickets');
+		local $TODO = 'no TLSv1.3 sessions, old Net::SSLeay'
+			if $Net::SSLeay::VERSION < 1.88 && $has_tls13;
+		local $TODO = 'no TLSv1.3 sessions, old IO::Socket::SSL'
+			if $IO::Socket::SSL::VERSION < 2.061 && $has_tls13;
+		local $TODO = 'no TLSv1.3 sessions in LibreSSL'
+			if $t->has_module('LibreSSL') && $has_tls13;
+		local $TODO = 'no TLSv1.3 sessions in Net::SSLeay (LibreSSL)'
+			if Net::SSLeay::constant("LIBRESSL_VERSION_NUMBER") && $has_tls13;
+
+		my $s2 = stream(
+			PeerAddr => '127.0.0.1',
+			PeerPort => port(8098),
+			SSL      => 1,
+			SSL_reuse_ctx => $s1->socket()
+		);
+		like($s2->read(), qr/OK/, 'reuses_zone: resumed connect');
+
+		$s1->socket()->close();
+		$s2->socket()->close();
+
+		wait_for(sub {
+			my $j = get_json('/status/stream/server_zones/ssl_reuses/');
+			$j->{connections}{processing} == 0 && $j->{sessions}{success} >= 2;
+		}, 'ssl_reuses sessions closed', 3);
+
+		my $got = get_json('/status/stream/server_zones/');
+
+		my $ok = check_status_zone('stream', 'ssl_reuses', $got,
+			{
+				connections => {total      => 2},
+				sessions    => {success    => 2, internal_error => 0},
+				data        => {sent       => $POSITIVE_NUM},
+				ssl         => {handshaked => 2, reuses => 1}
+			},
+			'ssl reuses > 0'
+		);
+		unless ($ok) {
+			$STATUS_ZONES{stream}{ssl_reuses} = $got->{ssl_reuses};
+		}
+
+		$builder->exported_to($old_exported_to);
+	}
+}
+
+sub test_forbidden {
+	my $s = stream('127.0.0.1:' . port(8100));
+	$s->write('...');
+
+	wait_for(sub {
+		my $j = get_json('/status/stream/server_zones/forbidden/');
+		$j->{connections}{processing} == 0 && $j->{sessions}{forbidden} > 0;
+	}, 'forbidden session closed', 3);
+
+	my $got = get_json('/status/stream/server_zones/');
+
+	check_status_zone('stream', 'forbidden', $got,
+		{
+			connections => {total     => 1},
+			sessions    => {forbidden => 1},
+			ssl         => undef,
+		},
+		'forbidden > 0'
+	);
+}
+
+sub test_bad_gateway {
+	my $s = stream('127.0.0.1:' . port(8101));
+	$s->write('...');
+
+	get_json_stable(
+		'/status/stream/server_zones/bad_gateway/sessions/bad_gateway',
+		$POSITIVE_NUM, ' sessions.bad_gateway recorded', 3);
+
+	$s->socket()->close();
+
+	my $got = get_json('/status/stream/server_zones/');
+
+	check_status_zone('stream', 'bad_gateway', $got,
+		{
+			connections => {total       => 1},
+			sessions    => {bad_gateway => 1},
+			ssl         => undef,
+		},
+		'bad_gateway > 0'
+	);
+}
+
+sub test_service_unavailable {
+	my $s = getconn('127.0.0.1:' . port(8102));
+	http(<<EOF, start => 1, sleep => 1, socket => $s);
+GET / HTTP/1.0
+EOF
+
+	my $r = http_get('/', socket => getconn('127.0.0.1:' . port(8102)));
+	ok(!$r, 'rejected');
+
+	get_json_stable(
+		'/status/stream/server_zones/service_unavailable/sessions/'
+			.  'service_unavailable',
+		$POSITIVE_NUM, ' sessions.service_unavailable recorded', 3);
+
+	$s->close();
+
+	wait_for(sub {
+		my $j = get_json('/status/stream/server_zones/service_unavailable/');
+		$j->{connections}{processing} == 0 && $j->{sessions}{success} >= 1;
+	}, 'first session closed', 3);
+
+	my $got = get_json('/status/stream/server_zones/');
+
+	my $expected = {
+		connections => {total  => 2},
+		sessions    => {success => 1, service_unavailable => 1},
+		data        => {received => 15},
+		ssl         => undef,
+	};
+
+	check_status_zone('stream', 'service_unavailable', $got, $expected,
+		'service_unavailable > 0');
+}
+
+###############################################################################
 
 sub stream_ssl_request {
 	my ($port, $sni) = @_;
@@ -546,6 +831,14 @@ sub https_get {
 		qr/200 OK/,
 		"request OK, sni '$sni'"
 	);
+}
+
+sub test_tls13 {
+	my $s = stream(
+		PeerAddr => '127.0.0.1:' . port(8099),
+		SSL => 1
+	);
+	return ($s->socket()->get_sslversion_int() > 0x303);
 }
 
 ###############################################################################

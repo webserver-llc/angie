@@ -1034,7 +1034,7 @@ ngx_quic_create_retry_packet(ngx_quic_header_t *pkt, ngx_str_t *res)
     ad.len = ngx_quic_create_retry_itag(pkt, ad.data, &start);
 
     itag.data = ad.data + ad.len;
-    itag.len = NGX_QUIC_TAG_LEN;
+    itag.len = NGX_QUIC_RETRY_ITAG_LEN;
 
     if (ngx_quic_retry_seal(&ad, &itag, pkt->log) != NGX_OK) {
         return NGX_ERROR;

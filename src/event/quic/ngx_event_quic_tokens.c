@@ -278,7 +278,7 @@ ngx_quic_verify_retry_token_integrity(ngx_connection_t *c,
     qc = ngx_quic_get_connection(c);
 
     /* integrity tag from retry packet */
-    pkt_tag.data = pkt->data + pkt->len - NGX_QUIC_TAG_LEN;
+    pkt_tag.data = pkt->data + pkt->len - NGX_QUIC_RETRY_ITAG_LEN;
 
     /* pseudo packet size */
     size = pkt->len + 1 /* od len */ + 20 /* odcid */;
@@ -292,19 +292,19 @@ ngx_quic_verify_retry_token_integrity(ngx_connection_t *c,
 
     *p++ = NGX_QUIC_SERVER_CID_LEN;
     p = ngx_cpymem(p, qc->incid, NGX_QUIC_SERVER_CID_LEN);
-    p = ngx_cpymem(p, pkt->data, pkt->len - NGX_QUIC_TAG_LEN);
+    p = ngx_cpymem(p, pkt->data, pkt->len - NGX_QUIC_RETRY_ITAG_LEN);
 
     ad.len = p - ad.data;
 
     /* integrity tag to calculate using pseudo packet input */
     itag.data = ad.data + ad.len;
-    itag.len = NGX_QUIC_TAG_LEN;
+    itag.len = NGX_QUIC_RETRY_ITAG_LEN;
 
     if (ngx_quic_retry_seal(&ad, &itag, pkt->log) != NGX_OK) {
         return NGX_ERROR;
     }
 
-    if (ngx_memcmp(pkt_tag.data, itag.data, NGX_QUIC_TAG_LEN) != 0) {
+    if (ngx_memcmp(pkt_tag.data, itag.data, NGX_QUIC_RETRY_ITAG_LEN) != 0) {
         return NGX_ERROR;
     }
 

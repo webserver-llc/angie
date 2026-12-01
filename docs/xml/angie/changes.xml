@@ -7,6 +7,23 @@
 
 <changes ver="1.12.7" date="">
 
+<change type="security">
+<para lang="ru">
+при использовании HTTP/3 с валидацией клиентских сертификатов по OCSP,
+в условиях нехватки свободных соединений (директива "worker_connections"),
+QUIC-соединение могло быть ошибочно закрыто, что приводило к повреждению
+памяти рабочего процесса и/или к его падению.
+Спасибо Андрею Кувшинову за сообщение об уязвимости.
+</para>
+<para lang="en">
+when HTTP/3 was used with OCSP validation of client certificates
+and there were not enough free connections (the "worker_connections"
+directive), a QUIC connection might be mistakenly closed, leading to
+worker process memory corruption and/or crash.
+Thanks to Andrey Kuvshinov for the vulnerability report.
+</para>
+</change>
+
 </changes>
 
 

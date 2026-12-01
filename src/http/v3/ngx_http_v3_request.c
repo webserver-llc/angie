@@ -124,6 +124,7 @@ ngx_http_v3_init_stream(ngx_connection_t *c)
 ngx_int_t
 ngx_http_v3_init(ngx_connection_t *c)
 {
+    ngx_uint_t                 i;
     unsigned int               len;
     const unsigned char       *data;
     ngx_http_v3_session_t     *h3c;
@@ -137,15 +138,13 @@ ngx_http_v3_init(ngx_connection_t *c)
     }
 
     h3c = ngx_http_v3_get_session(c);
-    clcf = ngx_http_v3_get_module_loc_conf(c, ngx_http_core_module);
-    ngx_add_timer(&h3c->keepalive, clcf->keepalive_timeout);
 
     h3scf = ngx_http_v3_get_module_srv_conf(c, ngx_http_v3_module);
 
     if (h3scf->enable_hq) {
         if (!h3scf->enable) {
             h3c->hq = 1;
-            return NGX_OK;
+            goto done;
         }
 
         SSL_get0_alpn_selected(c->ssl->connection, &data, &len);
@@ -154,21 +153,39 @@ ngx_http_v3_init(ngx_connection_t *c)
             && ngx_strncmp(data, NGX_HTTP_V3_HQ_PROTO, len) == 0)
         {
             h3c->hq = 1;
-            return NGX_OK;
+            goto done;
         }
     }
 
     if (ngx_http_v3_send_settings(c, &h3scf->settings) != NGX_OK) {
-        return NGX_ERROR;
+        goto failed;
     }
 
     if (h3scf->settings.max_table_capacity > 0) {
         if (ngx_http_v3_get_uni_stream(c, NGX_HTTP_V3_STREAM_DECODER) == NULL) {
-            return NGX_ERROR;
+            goto failed;
         }
     }
 
+done:
+
+    clcf = ngx_http_v3_get_module_loc_conf(c, ngx_http_core_module);
+    ngx_add_timer(&h3c->keepalive, clcf->keepalive_timeout);
+
     return NGX_OK;
+
+failed:
+
+    /* close all streams so that no deferred call expects h3c in c->data */
+    for (i = 0; i < NGX_HTTP_V3_MAX_KNOWN_STREAM; i++) {
+        if (h3c->known_streams[i]) {
+            ngx_http_v3_close_uni_stream(h3c->known_streams[i]);
+        }
+    }
+
+    c->data = h3c->http_connection;
+
+    return NGX_ERROR;
 }
 
 

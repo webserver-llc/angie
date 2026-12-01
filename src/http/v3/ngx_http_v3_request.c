@@ -62,6 +62,14 @@ ngx_http_v3_init_client_stream(ngx_connection_t *c)
 {
     ngx_http_connection_t  *hc, *phc;
 
+    if (!(c->quic->id & NGX_QUIC_STREAM_UNIDIRECTIONAL)) {
+        ngx_http_v3_finalize_connection(c,
+                                        NGX_HTTP_V3_ERR_STREAM_CREATION_ERROR,
+                                        "server-initiated bidirectional stream");
+        ngx_http_close_connection(c);
+        return;
+    }
+
     phc = ngx_http_quic_get_connection(c);
 
     hc = ngx_pcalloc(c->pool, sizeof(ngx_http_connection_t));

@@ -166,15 +166,16 @@ subtest 'obtaining and renewing a certificate' => sub {
 			$obtained_enddate
 				= `openssl x509 -in $cert_file -enddate -noout | cut -d= -f 2`;
 
-			next if $obtained_enddate eq '';
+			if ($obtained_enddate ne '') {
+				chomp $obtained_enddate;
 
-			chomp $obtained_enddate;
+				my $s = strftime("%H:%M:%S GMT", gmtime());
+				note("$0: obtained certificate on $s; "
+					. "enddate: $obtained_enddate");
 
-			my $s = strftime("%H:%M:%S GMT", gmtime());
-			note("$0: obtained certificate on $s; enddate: $obtained_enddate");
-
-			$obtained = 1;
-			last;
+				$obtained = 1;
+				last;
+			}
 		}
 
 		select undef, undef, undef, 0.5;
@@ -207,27 +208,28 @@ subtest 'obtaining and renewing a certificate' => sub {
 	};
 
 	for (1 .. 480) {
-		select undef, undef, undef, 0.5;
-
 		$renewed_enddate
 			= `openssl x509 -in $cert_file -enddate -noout | cut -d= -f 2`;
 
-		next if $renewed_enddate eq '';
+		if ($renewed_enddate ne '') {
+			chomp $renewed_enddate;
 
-		chomp $renewed_enddate;
+			if ($renewed_enddate ne $obtained_enddate) {
+				my $s = strftime("%H:%M:%S GMT", gmtime());
+				note("$0: renewed certificate on $s; "
+					. "enddate: $renewed_enddate");
 
-		if ($renewed_enddate ne $obtained_enddate) {
-			my $s = strftime("%H:%M:%S GMT", gmtime());
-			note("$0: renewed certificate on $s; enddate: $renewed_enddate");
+				$renewed = 1;
 
-			$renewed = 1;
+				$expected_acme_clients->{test}{next_run} =
+					strftime('%Y-%m-%dT%H:%M:%SZ',
+						gmtime(Date::Parse::str2time($renewed_enddate) - 5));
 
-			$expected_acme_clients->{test}{next_run} =
-				strftime('%Y-%m-%dT%H:%M:%SZ',
-					gmtime(Date::Parse::str2time($renewed_enddate) - 5));
-
-			last;
+				last;
+			}
 		}
+
+		select undef, undef, undef, 0.5;
 	}
 
 	ok($renewed, 'renewed certificate');

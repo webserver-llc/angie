@@ -116,14 +116,14 @@ for (;;) {
 		$obtained_enddate
 			= `openssl x509 -in $cert_file -enddate -noout | cut -d= -f 2`;
 
-		next if $obtained_enddate eq '';
+		if ($obtained_enddate ne '') {
+			chomp $obtained_enddate;
 
-		chomp $obtained_enddate;
+			my $s = strftime("%H:%M:%S GMT", gmtime());
+			note("$0: obtained certificate on $s; enddate: $obtained_enddate");
 
-		my $s = strftime("%H:%M:%S GMT", gmtime());
-		note("$0: obtained certificate on $s; enddate: $obtained_enddate");
-
-		$obtained = 1;
+			$obtained = 1;
+		}
 	}
 
 	if ($expected) {
@@ -142,6 +142,8 @@ for (;;) {
 	}
 
 	last if $obtained || (time() - $loop_start > 30);
+
+	select undef, undef, undef, 0.1;
 }
 
 ok($obtained, 'obtained certificate');

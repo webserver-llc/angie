@@ -9,13 +9,172 @@ use strict;
 
 use Exporter qw/import/;
 BEGIN {
-	our @EXPORT_OK = qw/api_status traverse_api_status/;
+	our @EXPORT_OK = qw/
+		api_status traverse_api_status %STATUS_ZONES
+		fill_status_zone check_status_zone check_no_status_zone
+	/;
 }
 
+use Test::Deep qw/
+	any re hash_each subhashof cmp_deeply cmp_details deep_diag ignore /;
 use Test::More;
-use Test::Deep qw/any re hash_each subhashof cmp_details deep_diag ignore/;
 
-use Test::Utils qw/:json :re/;
+use Test::Utils qw/:json :re deep_merge get_caller/;
+
+my %default_http_location_zone = (
+	requests  => {
+		total     => 0,
+		discarded => 0,
+	},
+	responses => {},
+	data      => {
+		received  => 0,
+		sent      => 0,
+	},
+);
+
+my %default_http_server_zone = (
+	requests  => {
+		total      => 0,
+		discarded  => 0,
+		processing => 0,
+	},
+	responses => {},
+	data      => {
+		received   => 0,
+		sent       => 0,
+	},
+	ssl       => {
+		handshaked => 0,
+		reuses     => 0,
+		timedout   => 0,
+		failed     => 0,
+	},
+);
+
+my %default_stream_server_zone = (
+	connections => {
+		total               => 0,
+		processing          => 0,
+		discarded           => 0,
+		passed              => 0,
+	},
+	sessions => {
+		success             => 0,
+		invalid             => 0,
+		forbidden           => 0,
+		internal_error      => 0,
+		bad_gateway         => 0,
+		service_unavailable => 0,
+	},
+	data => {
+		received            => 0,
+		sent                => 0,
+	},
+	ssl => {
+		handshaked          => 0,
+		reuses              => 0,
+		timedout            => 0,
+		failed              => 0,
+	},
+);
+
+our %ZONE_PROFILES = (
+	server => {
+		defaults  => \%default_http_server_zone,
+		zones     => sub { $_[0]->{server_zones}   // {} },
+		zone_path => sub { "/status/http/server_zones/$_[0]" },
+		api       => '/status/http/',
+		autofill  => \&http_autofill,
+	},
+	location => {
+		defaults  => \%default_http_location_zone,
+		zones     => sub { $_[0]->{location_zones} // {} },
+		zone_path => sub { "/status/http/location_zones/$_[0]" },
+		api       => '/status/http/',
+		autofill  => \&http_autofill,
+	},
+	stream => {
+		defaults  => \%default_stream_server_zone,
+		zones     => sub { $_[0] },
+		zone_path => sub { "/status/stream/server_zones/$_[0]" },
+		api       => '/status/stream/server_zones/',
+	},
+);
+
+our %STATUS_ZONES;
+our @STATUS_ZONE_TYPES = (qw(server location));
+
+#-- helpers for status zone tests --#
+sub http_autofill {
+	my $expected = shift;
+
+	my %expected = %{ $expected // {} };
+
+	my $total = $expected->{requests}{total} // 0;
+	return \%expected unless $total > 0;
+
+	$expected{responses} //= {200 => $total};
+
+	$expected{data} = { %{ $expected{data} // {} } };
+	$expected{data}{received} //= $POSITIVE_NUM;
+	$expected{data}{sent}     //= $POSITIVE_NUM;
+
+	return \%expected;
+}
+
+sub fill_status_zone {
+	my ($type, $zone, $add) = @_;
+
+	my $profile = $ZONE_PROFILES{$type}
+		or die "unknown zone profile '$type'";
+
+	$STATUS_ZONES{$type}{$zone} = deep_merge($profile->{defaults}, $add // {});
+}
+
+sub check_status_zone {
+	my ($type, $zone, $got, $expected, $subname) = @_;
+
+	$subname = (defined $subname) ? ": $subname" : '';
+
+	my @types = ($type eq 'all') ? @STATUS_ZONE_TYPES : ($type);
+
+	my $ok = 1;
+	foreach my $t (@types) {
+		my $autofill = $ZONE_PROFILES{$t}{autofill};
+		my $add = $autofill ? $autofill->($expected // {}) : $expected;
+
+		fill_status_zone($t, $zone, $add // {});
+
+		my $zones = $ZONE_PROFILES{$t}{zones}->($got);
+		my $res = cmp_deeply($zones->{$zone},
+			$STATUS_ZONES{$t}{$zone}, "'$zone' $t zone" . $subname);
+
+		unless ($res) {
+			diag explain {
+				got      => $zones->{$zone},
+				expected => $STATUS_ZONES{$t}{$zone},
+				caller   => get_caller()
+			};
+		}
+
+		$ok &&= $res;
+	}
+
+	return $ok;
+}
+
+sub check_no_status_zone {
+	my ($type, $zone, $got) = @_;
+
+	my @types = ($type eq 'all') ? @STATUS_ZONE_TYPES : ($type);
+	foreach my $t (@types) {
+		ok(!exists $ZONE_PROFILES{$t}{zones}->($got)->{$zone},
+			"'$zone' $t zone does not exist");
+	}
+}
+
+#-----------------------------------#
 
 # describes the maximum set of allowed fields
 sub api_status {

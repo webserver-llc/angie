@@ -15,6 +15,8 @@ use Test::More;
 BEGIN { use FindBin; chdir($FindBin::Bin); }
 
 use lib 'lib';
+use Test::API qw/%STATUS_ZONES fill_status_zone check_status_zone
+	check_no_status_zone/;
 use Test::Nginx;
 use Test::Nginx::HTTP2;
 use Test::Utils qw/get_json :re/;
@@ -25,9 +27,8 @@ select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
 my $t = Test::Nginx->new()
-	->has(qw/http http_api http_ssl http_v2 map socket_ssl_sni rewrite/)
-	->has(qw/sni/)
-	->has_daemon('openssl')->plan(670)
+	->has(qw/http http_api http_ssl http_v2 map socket_ssl_sni rewrite sni/)
+	->has_daemon('openssl')
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -316,141 +317,83 @@ system("openssl req -new -config $tdir/openssl.conf "
 	. "-days 365 -out $tdir/ecdsa.crt 2>/dev/null") == 0
 	or die "Can't create ECDSA certificate: $!\n";
 
+###############################################################################
+
+my %test_cases = (
+	'uri zone'              => \&test_uri_zone,
+	'locations zone'        => \&test_locations_zone,
+	'host zone'             => \&test_host_zone,
+	'host_uri zone'         => \&test_host_uri_zone,
+	'single zone'           => \&test_single_zone,
+	'sni zone'              => \&test_sni_zone,
+	'server_cert_type zone' => \&test_server_cert_type_zone,
+	'ssl_host zone'         => \&test_ssl_host_zone,
+	'ssl_user_agent zone'   => \&test_ssl_user_agent_zone,
+	'sni_host zone'         => \&test_sni_host_zone,
+);
+
+$t->plan(scalar(keys(%test_cases)) + 2);
 $t->run();
 
 my $a = 'a.example.com';
 my $b = 'b.example.com';
 
-###############################################################################
+subtest 'check initial state' => sub {
+	fill_status_zone('server', $_)
+		for (qw(a b map_ssl_user_agent ssl_host server_cert_type sni));
 
-test_uri_zone();
-test_locations_zone();
-test_host_zone();
-test_host_uri_zone();
-test_single_zone();
-test_sni_zone();
-test_server_cert_type_zone();
-test_ssl_host_zone();
-test_ssl_user_agent_zone();
-test_sni_host_zone();
+	fill_status_zone('server', $_, {ssl => undef})
+		for (qw(a_host b_host hosts single uri));
 
-# Check all previous states
-check_uri_zone();
-check_locations_zone();
-check_host_zone();
-check_host_uri_zone();
-check_single_zone();
-check_sni_zone();
-check_server_cert_type_zone();
-check_ssl_host_zone();
-check_ssl_user_agent_zone();
-check_sni_host_zone();
+	fill_status_zone('location', $_)
+		for (qw(a_host b_host loc1 loc2 locations server_cert_type single
+			sni uri uris));
 
-###############################################################################
-
-sub check_zone_stats {
-	my ($j, $rcount, $is_sz, $ssl, $subname) = @_;
-
-	my $expected = {
-		requests  => {
-			total     => $rcount,
-			discarded => 0,
-			($is_sz) ? (processing => 0) : (),
-		},
-		responses => {},
-		data      => {
-			received => 0,
-			sent     => 0,
-		},
-	};
-
-	if ($rcount > 0) {
-		$expected->{responses} = {200 => $rcount};
-		$expected->{data} = {received => $POSITIVE_NUM, sent => $POSITIVE_NUM};
+	my $got = get_json('/status/http/');
+	for my $type (qw(server location)) {
+		cmp_deeply($got->{$type . '_zones'}, $STATUS_ZONES{$type},
+			"$type zones - initial state");
 	}
+};
 
-	if (defined $ssl) {
-		$expected->{ssl} = $ssl;
+$t->run_tests(\%test_cases);
+
+subtest 'check final state' => sub {
+	my $got = get_json('/status/http/');
+
+	for my $type (qw(server location)) {
+		cmp_deeply($got->{$type . '_zones'}, $STATUS_ZONES{$type},
+			"$type zones - final state");
 	}
+};
 
-	cmp_deeply($j, $expected, $subname);
-}
-
-sub check_location_zone_stats {
-	my ($j, $count, $subname) = @_;
-	check_zone_stats($j, $count, 0, undef, $subname);
-}
-
-sub check_server_zone_stats {
-	my ($j, $count, $subname) = @_;
-	check_zone_stats($j, $count, 1, undef, $subname);
-}
-
-sub check_server_zone_stats_ssl {
-	my ($j, $rcount, $hcount, $subname) = @_;
-
-	# 'ssl' section exists only in 'server_zones' section
-	my $expected_ssl = {
-		handshaked => $hcount,
-		reuses     => 0,
-		timedout   => 0,
-		failed     => 0,
-	};
-	check_zone_stats($j, $rcount, 1, $expected_ssl, $subname);
-}
-
-sub check_ssl_host_zone {
-	my $server_zones = get_json('/status/http/server_zones/');
-
-	check_server_zone_stats_ssl($server_zones->{ssl_host}, 2, 0,
-		"check 'ssl_host' server zone");
-
-	check_server_zone_stats_ssl($server_zones->{'*.example.com'}, 0, 5,
-		"check '*.example.com' server zone");
-
-	for (1 .. 3) {
-		my $host_zone = "$_.example.com";
-
-		check_server_zone_stats_ssl($server_zones->{$host_zone}, 1, 0,
-			"check '$host_zone' server zone");
-	}
-
-	ok(!exists $server_zones->{'4.example.com'},
-		"'4.example.com' server zone does not exist");
-
-	ok(!exists $server_zones->{'5.example.com'},
-		"'5.example.com' server zone does not exist");
-}
+################################################################################
 
 sub test_ssl_host_zone {
 	for (1 .. 5) {
 		get_host_ssl('/', 8093, "$_.example.com");
 	}
 
-	check_ssl_host_zone();
-}
+	my $got = get_json('/status/http/');
 
-sub check_server_cert_type_zone {
-	my $j = get_json('/status/http/');
+	check_status_zone('server', 'ssl_host', $got,
+		{requests => {total => 2}, ssl => {handshaked => 0}});
+	check_no_status_zone('location', 'ssl_host', $got);
 
-	my $server_zones   = $j->{server_zones};
-	my $location_zones = $j->{location_zones};
+	check_status_zone('server', '*.example.com', $got,
+		{requests => {total => 0}, ssl => {handshaked => 5}});
+	check_no_status_zone('location', '*.example.com', $got);
 
-	check_server_zone_stats_ssl($server_zones->{server_cert_type}, 0, 0,
-		"check 'server_cert_type' server zone");
+	for (1 .. 3) {
+		my $host_zone = "$_.example.com";
 
-	check_location_zone_stats($location_zones->{server_cert_type}, 0,
-		"check 'server_cert_type' location zone");
+		check_status_zone('server', $host_zone, $got,
+			{requests => {total => 1}, ssl => {handshaked => 0}});
+		check_no_status_zone('location', $host_zone, $got);
+	}
 
-	check_server_zone_stats_ssl($server_zones->{RSA}, 2, 2,
-		"check 'RSA' server zone");
-	check_server_zone_stats_ssl($server_zones->{ECDSA}, 2, 2,
-		"check 'ECDSA' server zone");
-
-	check_location_zone_stats($location_zones->{RSA},   2,
-		"check 'RSA' location zone");
-	check_location_zone_stats($location_zones->{ECDSA}, 2,
-		"check 'ECDSA' location zone");
+	check_no_status_zone('server', '4.example.com', $got);
+	check_no_status_zone('server', '5.example.com', $got);
 }
 
 sub test_server_cert_type_zone {
@@ -459,22 +402,16 @@ sub test_server_cert_type_zone {
 		get_sni('/', 8090, 'localhost');
 	}
 
-	check_server_cert_type_zone();
-}
+	my $got = get_json('/status/http/');
 
-sub check_single_zone {
-	my $j = get_json('/status/http/');
+	check_status_zone('all', 'server_cert_type', $got);
 
-	check_server_zone_stats($j->{server_zones}{single}, 10,
-		"check 'single' server zone");
-	check_location_zone_stats($j->{location_zones}{single}, 10,
-		"check 'single' location zone");
-
-	$j = get_json('/status/http/server_zones/single');
-	check_server_zone_stats($j, 10, "check 'single' server zone directly");
-
-	$j = get_json('/status/http/location_zones/single');
-	check_location_zone_stats($j, 10, "check 'single' location zone directly");
+	for my $zone (qw(RSA ECDSA)){
+		check_status_zone('server', $zone, $got,
+			{requests => {total => 2}, ssl => {handshaked => 2}});
+		check_status_zone('location', $zone, $got,
+			{requests => {total => 2}});
+	}
 }
 
 sub test_single_zone {
@@ -483,43 +420,17 @@ sub test_single_zone {
 		get('/', 8086);
 	}
 
-	check_single_zone();
-}
+	my $got = get_json('/status/http/');
 
-sub check_sni_zone {
-	my $j = get_json('/status/');
+	check_status_zone('server', 'single', $got,
+		{requests => {total => 10}, ssl => undef});
+	check_status_zone('location', 'single', $got,
+		{requests => {total => 10}});
 
-	my $server_zones   = $j->{http}{server_zones};
-	my $location_zones = $j->{http}{location_zones};
-
-	check_server_zone_stats_ssl($server_zones->{sni}, 10, 10,
-		"check 'sni' server zone");
-	check_location_zone_stats($location_zones->{sni}, 10,
-		"check 'sni' location zone");
-
-	for (1 .. 5) {
-		my $a_zone = "$_.sni.$a";
-		my $b_zone = "$_.sni.$b";
-
-		check_server_zone_stats_ssl($server_zones->{$a_zone}, 2, 2,
-			"check '$a_zone' server zone");
-		check_server_zone_stats_ssl($server_zones->{$b_zone}, 2, 2,
-			"check '$b_zone' server zone");
-
-		ok(!exists $server_zones->{"f.$a_zone"},
-			"'f.$a_zone' server zone does not exist");
-		ok(!exists $server_zones->{"f.$b_zone"},
-			"'f.$b_zone' server zone does not exist");
-
-		check_location_zone_stats($location_zones->{$a_zone}, 2,
-			"check '$a_zone' location zone");
-		check_location_zone_stats($location_zones->{$b_zone}, 2,
-			"check '$b_zone' location zone");
-
-		ok(!exists $location_zones->{"f.$a_zone"},
-			"'f.$a_zone' location zone does not exist");
-		ok(!exists $location_zones->{"f.$b_zone"},
-			"'f.$b_zone' location zone does not exist");
+	for my $type (qw(server location)) {
+		$got = get_json("/status/http/${type}_zones/single");
+		cmp_deeply($got, $STATUS_ZONES{$type}{single},
+			"'single' $type zone: direct");
 	}
 }
 
@@ -536,64 +447,22 @@ sub test_sni_zone {
 		get_sni('/', 8088, "f.$_.sni.$b");
 	}
 
-	check_sni_zone();
-}
+	my $got = get_json('/status/http/');
 
-sub check_host_zone {
-	my $j = get_json('/status/');
-
-	my $server_zones   = $j->{http}{server_zones};
-	my $location_zones = $j->{http}{location_zones};
-
-	check_server_zone_stats($server_zones->{a_host}, 5,
-		"check 'a_host' server zone");
-	check_server_zone_stats($server_zones->{b_host}, 5,
-		"check 'b_host' server zone");
-
-	check_location_zone_stats($location_zones->{a_host}, 5,
-		"check 'a_host' location zone");
-	check_location_zone_stats($location_zones->{b_host}, 5,
-		"check 'b_host' location zone");
+	check_status_zone('server', 'sni', $got,
+		{requests => {total => 10}, ssl => {handshaked => 10}});
+	check_status_zone('location', 'sni', $got,
+		{requests => {total => 10}});
 
 	for (1 .. 5) {
-		my $a_zone = "$_.$a";
-		my $b_zone = "$_.$b";
+		for my $zone("$_.sni.$a", "$_.sni.$b") {
+			check_status_zone('server', $zone, $got,
+				{requests => {total => 2}, ssl => {handshaked => 2}});
+			check_status_zone('location', $zone, $got,
+				{requests => {total => 2}});
 
-		my $zj = get_json("/status/http/server_zones/$a_zone");
-		check_server_zone_stats($zj, 2,
-			"check '$a_zone' server zone directly");
-
-		$zj = get_json("/status/http/server_zones/$b_zone");
-		check_server_zone_stats($zj, 2,
-			"check '$b_zone' server zone directly");
-
-		check_server_zone_stats($server_zones->{$a_zone}, 2,
-			"check '$a_zone' server zone");
-		check_server_zone_stats($server_zones->{$b_zone}, 2,
-			"check '$b_zone' server zone");
-
-		ok(!exists $server_zones->{"f.$a_zone"},
-			"'f.$a_zone' server zone does not exist");
-		ok(!exists $server_zones->{"f.$b_zone"},
-			"'f.$b_zone' server zone does not exist");
-
-		$zj = get_json("/status/http/location_zones/$a_zone");
-		check_location_zone_stats($zj, 2,
-			"check '$a_zone' location zone directly");
-
-		$zj = get_json("/status/http/location_zones/$b_zone");
-		check_location_zone_stats($zj, 2,
-			"check '$b_zone' location zone directly");
-
-		check_location_zone_stats($location_zones->{$a_zone}, 2,
-			"check '$a_zone' location zone");
-		check_location_zone_stats($location_zones->{$b_zone}, 2,
-			"check '$b_zone' location zone");
-
-		ok(!exists $location_zones->{"f.$a_zone"},
-			"'f.$a_zone' location zone does not exist");
-		ok(!exists $location_zones->{"f.$b_zone"},
-			"'f.$b_zone' location zone does not exist");
+			check_no_status_zone('all', "f.$zone", $got);
+		}
 	}
 }
 
@@ -610,32 +479,30 @@ sub test_host_zone {
 		get('/', 8084, "f.$_.$b");
 	}
 
-	check_host_zone();
-}
+	my $got = get_json('/status/http/');
 
-sub check_uri_zone {
-	my $j = get_json('/status/');
-
-	my $server_zones   = $j->{http}{server_zones};
-	my $location_zones = $j->{http}{location_zones};
-
-	check_server_zone_stats($server_zones->{uri}, 17, "'uri' server zone");
-	check_location_zone_stats($location_zones->{uri}, 17,
-		"'uri' location zone");
+	for my $zone (qw(a_host b_host)) {
+		check_status_zone('server', $zone, $got,
+			{requests => {total => 5}, ssl => undef});
+		check_status_zone('location', $zone, $got,
+			{requests => {total => 5}});
+	}
 
 	for my $i (1 .. 5) {
-		for my $j (1 .. 3) {
-			check_server_zone_stats($server_zones->{"/$i.$j"}, 1,
-				"'/$i.$j' server zone");
+		for my $zone ("$i.$a", "$i.$b") {
+			check_status_zone('server', $zone, $got,
+				{requests => {total => 2}, ssl => undef});
+			check_status_zone('location', $zone, $got,
+				{requests => {total => 2}});
 
-			ok(!exists $server_zones->{"/$i.$j.f"},
-				"'/$i.$j.f' server zone does not exist");
+			cmp_deeply(get_json("/status/http/server_zones/$zone"),
+				$STATUS_ZONES{server}{$zone}, "'$zone' server zone: direct");
 
-			check_location_zone_stats($location_zones->{"/$i.$j"}, 1,
-				"'/$i.$j' location zone");
+			cmp_deeply(get_json("/status/http/location_zones/$zone"),
+				$STATUS_ZONES{location}{$zone},
+				"'$zone' location zone: direct");
 
-			ok(!exists $location_zones->{"/$i.$j.f"},
-				"'/$i.$j.f' location zone does not exist");
+			check_no_status_zone('all', "f.$zone", $got);
 		}
 	}
 }
@@ -660,25 +527,22 @@ sub test_uri_zone {
 		$uri .= 'a';
 	}
 
-	check_uri_zone();
-}
+	my $got = get_json('/status/http/');
 
-sub check_locations_zone {
-	my $j = get_json('/status/');
+	check_status_zone('server', 'uri', $got,
+		{requests => {total => 17}, ssl => undef});
+	check_status_zone('location', 'uri', $got,
+		{requests => {total => 17}});
 
-	my $location_zones = $j->{http}{location_zones};
+	for my $i (1 .. 5) {
+		for my $j (1 .. 3) {
+			check_status_zone('server', "/$i.$j", $got,
+				{requests => {total => 1}, ssl => undef});
+			check_status_zone('location', "/$i.$j", $got,
+				{requests => {total => 1}});
 
-	check_location_zone_stats($location_zones->{locations}, 10,
-		"check 'locations' location zone");
-
-	for (1 .. 10) {
-		check_location_zone_stats($location_zones->{"/location_$_"}, 2,
-			"check 'location_$_' location zone");
-	}
-
-	for (11 .. 20) {
-		ok(!exists $location_zones->{"/location_$_"},
-			"'/location_$_' location zone does not exist");
+			check_no_status_zone('all', "/$i.$j.f", $got);
+		}
 	}
 }
 
@@ -691,57 +555,36 @@ sub test_locations_zone {
 		get("/location_$_", 8096);
 	}
 
-	check_locations_zone();
-}
+	my $got = get_json('/status/http/');
 
-sub check_host_uri_zone {
-	my $j = get_json('/status/');
+	check_status_zone('location', 'locations', $got,
+		{requests => {total => 10}});
+	check_no_status_zone('server', 'locations', $got);
 
-	my $server_zones = $j->{http}{server_zones};
-	my $location_zones = $j->{http}{location_zones};
+	for (1 .. 10) {
+		check_status_zone('location', "/location_$_", $got,
+			{requests => {total => 2}});
+		check_no_status_zone('server', "/location_$_", $got);
+	}
 
-	check_server_zone_stats($server_zones->{hosts}, 0,
-		"check 'hosts' server zone");
-	check_server_zone_stats($server_zones->{localhost}, 10,
-		"check 'localhost' server zone");
-	check_server_zone_stats($server_zones->{$a}, 20, "check '$a' server zone");
-	check_server_zone_stats($server_zones->{$b}, 20, "check '$b' server zone");
-
-	check_location_zone_stats($location_zones->{uris}, 10,
-		"check 'uris' location zone");
-	check_location_zone_stats($location_zones->{loc1},
-		10, "check 'loc1' location zone");
-	check_location_zone_stats($location_zones->{loc2},
-		10, "check 'loc2' location zone");
-
-	for (1 .. 5) {
-		check_location_zone_stats($location_zones->{"/loc_$_.1"}, 2,
-			"check 'loc_/$_.1' location zone");
-		check_location_zone_stats($location_zones->{"/loc_$_.2"}, 2,
-			"check 'loc_/$_.2' location zone");
-
-		ok(!exists $location_zones->{"/loc_$_.1.f"},
-			"'/loc_$_.1.f' location zone does not exist");
-		ok(!exists $location_zones->{"/loc_$_.2.f"},
-			"'/loc_$_.2.f' location zone does not exist");
+	for (11 .. 20) {
+		check_no_status_zone('all', "/location_$_", $got);
 	}
 }
 
 sub test_host_uri_zone {
-	for (1 .. 5) {
-		get("/loc_$_.1", 8095, $a);
-		get("/loc_$_.2", 8095, $a);
-
-		get("/loc1", 8095, $a);
-		get("/loc2", 8095, $a);
+	for my $i (1 .. 5) {
+		for my $j (1 .. 2) {
+			get("/loc_$i.$j", 8095, $a);
+			get("/loc$j", 8095, $a);
+		}
 	}
 
-	for (1 .. 5) {
-		get("/loc_$_.1.f", 8095, $b);
-		get("/loc_$_.2.f", 8095, $b);
-
-		get("/loc1", 8095, $b);
-		get("/loc2", 8095, $b);
+	for my $i (1 .. 5) {
+		for my $j (1 .. 2) {
+			get("/loc_$i.$j.f", 8095, $b);
+			get("/loc$j", 8095, $b);
+		}
 	}
 
 	for (1 .. 5) {
@@ -749,55 +592,85 @@ sub test_host_uri_zone {
 		get("/loc_$_.2", 8095);
 	}
 
-	check_host_uri_zone();
-}
+	my $got = get_json('/status/http/');
 
-sub check_ssl_user_agent_zone {
-	my $user_agent_zone = get_json('/status/http/server_zones/user_agent/');
+	check_status_zone('server', 'hosts', $got, {ssl => undef});
+	check_no_status_zone('location', 'hosts', $got);
 
-	check_server_zone_stats_ssl($user_agent_zone, 1, 0,
-		"check 'user_agent' zone");
+	check_status_zone('server', 'localhost', $got,
+		{requests => {total => 10}, ssl => undef});
+	check_no_status_zone('location', 'localhost', $got);
+
+	for my $zone ($a, $b) {
+		check_status_zone('server', $zone, $got,
+			{requests => {total => 20}, ssl => undef});
+		check_no_status_zone('location', $zone, $got);
+	}
+
+	for my $zone (qw(uris loc1 loc2)) {
+		check_status_zone('location', $zone, $got,
+			{requests => {total => 10}});
+		check_no_status_zone('server', $zone, $got);
+	}
+
+	for my $i (1 .. 5) {
+		for my $zone("/loc_$i.1", "/loc_$i.2") {
+			check_status_zone('location', $zone, $got,
+				{requests => {total => 2}});
+			check_no_status_zone('server', $zone, $got);
+
+			check_no_status_zone('all', "$zone.f", $got);
+		}
+	}
 }
 
 sub test_ssl_user_agent_zone {
+	my $got = get_json('/status/http/');
+	check_no_status_zone('all', 'user_agent', $got);
+
 	my $s = ssl_connect(8094);
 
-	my $handshakes_zone = get_json('/status/http/server_zones/handshakes');
+	$got = get_json('/status/http/');
 
-	check_server_zone_stats_ssl($handshakes_zone, 0, 1,
-		"check 'handshakes' zone stats");
+	check_status_zone('server', 'handshakes', $got,
+		{requests => {total => 0}, ssl => {handshaked => 1}});
+	check_no_status_zone('location', 'handshakes', $got);
 
 	get('/', 8094, '1.example.com', $s);
 
-	check_ssl_user_agent_zone();
-}
+	$got = get_json('/status/http/');
 
-sub check_sni_host_zone {
-	my $j = get_json('/status/');
-
-	my $a_zone = $j->{http}{server_zones}{a};
-	my $b_zone = $j->{http}{server_zones}{b};
-
-	check_server_zone_stats_ssl($a_zone, 1, 1, "check 'a' zone stats");
-	check_server_zone_stats_ssl($b_zone, 1, 1, "check 'b' zone stats");
+	check_status_zone('server', 'user_agent', $got,
+		{requests => {total => 1}, ssl => {handshaked => 0}});
+	check_no_status_zone('location', 'user_agent', $got);
 }
 
 sub test_sni_host_zone {
+	my $got = get_json('/status/http/');
+	for my $zone (qw(a b)) {
+		check_status_zone('server', $zone, $got, {});
+		check_no_status_zone('location', $zone, $got);
+	}
+
 	my $sa = ssl_connect(8097, 'a.com');
 	my $sb = ssl_connect(8097, 'b.com');
 
-	my $server_zones = get_json('/status/http/server_zones/');
-
-	my $a_zone = $server_zones->{a};
-	my $b_zone = $server_zones->{b};
-
-	check_server_zone_stats_ssl($a_zone, 0, 1, "check 'a' zone stats");
-	check_server_zone_stats_ssl($b_zone, 0, 1, "check 'b' zone stats");
+	$got = get_json('/status/http/');
+	for my $zone (qw(a b)) {
+		check_status_zone('server', $zone, $got,
+			{requests => {total => 0}, ssl => {handshaked => 1}});
+		check_no_status_zone('location', $zone, $got);
+	}
 
 	get('/', 8097, 'b.com', $sa);
 	get('/', 8097, 'a.com', $sb);
 
-	check_sni_host_zone();
+	$got = get_json('/status/http/');
+	for my $zone (qw(a b)) {
+		check_status_zone('server', $zone, $got,
+			{requests => {total => 1}, ssl => {handshaked => 1}});
+		check_no_status_zone('location', $zone, $got);
+	}
 }
 
 ###############################################################################
@@ -810,18 +683,18 @@ sub get {
 
 	my $sid = $s->new_stream({
 		headers => [
-			{ name => ':method', value => 'GET', mode => 6 },
-			{ name => ':scheme', value => 'http', mode => 6 },
-			{ name => ':path', value => $uri, mode => 6 },
-			{ name => ':authority', value => $host, mode => 6 },
-			{ name => 'user-agent', value => 'user_agent', mode => 6 },
+			{name => ':method', value => 'GET', mode => 6},
+			{name => ':scheme', value => 'http', mode => 6},
+			{name => ':path', value => $uri, mode => 6},
+			{name => ':authority', value => $host, mode => 6},
+			{name => 'user-agent', value => 'user_agent', mode => 6},
 		]
 	});
 
-	my $frames = $s->read(all => [{ sid => $sid, fin => 1 }]);
-	@$frames = grep { $_->{type} =~ "HEADERS|DATA" } @$frames;
+	my $frames = $s->read(all => [{sid => $sid, fin => 1}]);
+	@{ $frames } = grep { $_->{type} =~ "HEADERS|DATA" } @{ $frames };
 
-	my $frame = shift @$frames;
+	my $frame = shift @{ $frames };
 
 	is($frame->{headers}{':status'}, 200,
 		"request OK, uri '$uri', host '$host'");
@@ -836,12 +709,6 @@ sub get_sni {
 sub get_host_ssl {
 	my ($uri, $port, $host) = @_;
 	my $sock = ssl_connect($port, $host);
-	return get($uri, $port, $host, $sock);
-}
-
-sub get_https {
-	my ($uri, $port, $host, $sni) = @_;
-	my $sock = ssl_connect($port, $sni // $host);
 	return get($uri, $port, $host, $sock);
 }
 

@@ -40,7 +40,6 @@ sub new {
 	require Crypt::Digest;
 	require Crypt::Mac::HMAC;
 
-
 	if (defined ($extra{socket})) {
 		$self->{socket} = $extra{socket};
 

@@ -15,7 +15,7 @@ BEGIN {
 		patch_json annotate getconn hash_like stream_daemon
 		socket_read trim log2i log2o log2c
 		$TIME_RE $NUM_RE $POSITIVE_NUM is_positive_num get_caller
-		wait_for get_primary_user_group /;
+		wait_for get_primary_user_group deep_merge /;
 
 	our %EXPORT_TAGS = (
 		json => [
@@ -385,6 +385,35 @@ sub get_primary_user_group {
 	}
 
 	return $group_name;
+}
+
+sub deep_merge {
+	my ($left, $right) = @_;
+
+	my $merged = {};
+
+	foreach my $key (keys %{ $left }) {
+		unless (exists $right->{$key} && !defined $right->{$key}) {
+			if (ref($left->{$key}) eq 'HASH') {
+				$merged->{$key} = { %{ $left->{$key} } };
+			} else {
+				$merged->{$key} = $left->{$key};
+			}
+		}
+	}
+
+	foreach my $key (keys %{ $right }) {
+		if (exists $merged->{$key} && ref($merged->{$key}) eq 'HASH'
+			&& ref($right->{$key}) eq 'HASH')
+		{
+			$merged->{$key} = deep_merge($merged->{$key}, $right->{$key});
+		}
+		elsif (defined $right->{$key}) {
+			$merged->{$key} = $right->{$key};
+		}
+	}
+
+	return $merged;
 }
 
 1;

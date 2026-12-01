@@ -128,7 +128,7 @@ sub retry {
 
 	$self->initial();
 	return $self if $extra{probe};
-	$self->handshake() or return;
+	$self->handshake(%extra) or return;
 
 	# RFC 9204, 4.3.1.  Set Dynamic Table Capacity
 
@@ -185,7 +185,7 @@ sub initial {
 }
 
 sub handshake {
-	my ($self) = @_;
+	my ($self, %extra) = @_;
 	my $buf = '';
 
 	$self->read_tls_message(\$buf, \&parse_tls_server_hello) or return;
@@ -279,6 +279,10 @@ sub handshake {
 		"resumption = " . unpack("H*", $self->{rms_prk}));
 
 	my $crypto = build_crypto($finished);
+
+	select undef, undef, undef, $extra{handshake_delay}
+		if $extra{handshake_delay};
+
 	$self->raw_write($crypto, 2);
 }
 

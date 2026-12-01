@@ -19,7 +19,7 @@ use Test::API qw/%STATUS_ZONES fill_status_zone check_status_zone
 	check_no_status_zone/;
 use Test::Nginx;
 use Test::Nginx::HTTP3;
-use Test::Utils qw/get_json :re/;
+use Test::Utils qw/get_json get_json_stable wait_for :re/;
 
 ###############################################################################
 
@@ -224,6 +224,53 @@ http {
             return 200;
         }
     }
+
+    server {
+        listen 127.0.0.1:%%PORT_8998_UDP%% quic;
+        status_zone discarded;
+
+        client_header_timeout 1s;
+
+        location / {
+            status_zone discarded;
+            return 200;
+        }
+    }
+
+    server {
+        listen 127.0.0.1:%%PORT_8999_UDP%% quic;
+        status_zone ssl_timedout;
+
+        client_header_timeout 1s;
+
+        location / {
+            status_zone ssl_timedout;
+            return 200;
+        }
+    }
+
+    server {
+        listen 127.0.0.1:%%PORT_9000_UDP%% quic;
+        status_zone ssl_failed;
+
+        ssl_reject_handshake on;
+
+        location / {
+            status_zone ssl_failed;
+            return 200;
+        }
+    }
+
+    server {
+        listen 127.0.0.1:%%PORT_9001_UDP%% quic;
+        status_zone ssl_reuses;
+
+        location / {
+            add_header X-Session $ssl_session_reused always;
+            status_zone ssl_reuses;
+            return 200;
+        }
+    }
 }
 
 EOF
@@ -240,6 +287,12 @@ my %test_cases = (
 	'single zone'    => \&test_single_zone,
 	'sni zone'       => \&test_sni_zone,
 	'sni_host zone'  => \&test_sni_host_zone,
+
+	# counters
+	'discarded'    => \&test_discarded,
+	'ssl_timedout' => \&test_ssl_timedout,
+	'ssl_failed'   => \&test_ssl_failed,
+	'ssl_reuses'   => \&test_ssl_reuses,
 );
 
 $t->plan(scalar(keys(%test_cases)) + 2);
@@ -250,11 +303,12 @@ my $b = 'b.example.com';
 
 subtest 'check initial state' => sub {
 	fill_status_zone('server', $_)
-		for (qw(a_host a_sni_host b_host b_sni_host hosts single ssl_host
-			sni uri));
+		for (qw(a_host a_sni_host b_host b_sni_host discarded hosts single
+			ssl_failed ssl_host ssl_reuses ssl_timedout sni uri));
 
 	fill_status_zone('location', $_)
-		for (qw(a_host b_host loc1 loc2 locations single sni uri uris));
+		for (qw(a_host b_host discarded loc1 loc2 locations single
+			ssl_failed ssl_reuses ssl_timedout sni uri uris));
 
 	my $got = get_json('/status/http/');
 	for my $type (qw(server location)) {
@@ -506,6 +560,130 @@ sub test_sni_host_zone {
 		check_status_zone('server', $zone, $got,
 			{requests => {total => 1}, ssl => {handshaked => 1}});
 		check_no_status_zone('location', $zone, $got);
+	}
+}
+
+###############################################################################
+# Tests for counters that are always zero in the main test scenarios.
+
+sub test_discarded {
+	my $s = Test::Nginx::HTTP3->new(8998);
+	my $sid = $s->new_stream({ric => 3});
+
+	my $frames = $s->read(all => [{type => 'RESET_STREAM'}]);
+
+	my ($frame) = grep { $_->{type} eq 'RESET_STREAM' } @{ $frames };
+	is($frame->{sid}, $sid,
+		'discarded via client_header_timeout - RESET_STREAM');
+
+	wait_for(sub {
+		my $j = get_json('/status/http/server_zones/discarded/');
+		$j->{requests}{discarded} == 1 && $j->{requests}{processing} == 0;
+	}, 'discarded request finalized', 3);
+
+	my $got = get_json('/status/http/');
+
+	check_status_zone('location', 'discarded', $got, {},
+		'discarded requests not recorded');
+	check_status_zone('server', 'discarded', $got,
+		{
+			requests  => {discarded  => 1, total => 1},
+			ssl       => {handshaked => 1},
+			data      => {received   => 4, sent  => 0},
+			responses => {}
+		},
+		'discarded requests recorded'
+	);
+}
+
+sub test_ssl_timedout {
+	# send an Initial QUIC packet that starts the handshake but never
+	# complete it (e.g. open Test::Nginx::HTTP3 socket, but do not
+	# send/finish the TLS ClientHello crypto frames), then wait past
+	# the relevant timeout
+	Test::Nginx::HTTP3->new(8999, sni => 'localhost', handshake_delay => 1.5);
+
+	# wait for client_header_timeout and a bit more
+	get_json_stable('/status/http/server_zones/ssl_timedout/ssl/timedout',
+		$POSITIVE_NUM, 'ssl.timedout recorded', 3);
+
+	my $got = get_json('/status/http/');
+
+	check_status_zone('location', 'ssl_timedout', $got, {},
+		'ssl timedout not recorded');
+
+	my $ok = check_status_zone('server', 'ssl_timedout', $got,
+		{ssl => {timedout => 1}}, 'ssl timedout > 0');
+
+	unless ($ok) {
+		$STATUS_ZONES{server}{ssl_timedout}{ssl}{timedout} = 0;
+	}
+}
+
+sub test_ssl_failed {
+	Test::Nginx::HTTP3->new(9000, sni => 'localhost', probe => 1);
+
+	get_json_stable('/status/http/server_zones/ssl_failed/ssl/failed',
+		$POSITIVE_NUM, 'ssl.failed recorded', 3);
+
+	my $got = get_json('/status/http/');
+
+	check_status_zone('location', 'ssl_failed', $got, {},
+		'ssl failed not recorded');
+
+	my $ok = check_status_zone('server', 'ssl_failed', $got,
+		{ssl => {failed => 1}}, 'ssl failed > 0');
+
+	unless ($ok) {
+		$STATUS_ZONES{server}{ssl_failed}{ssl}{failed} = 0;
+	}
+}
+
+sub test_ssl_reuses {
+	my $t = shift;
+
+	# Establish session, then reuse it
+	my $s = Test::Nginx::HTTP3->new(9001);
+	my $frames = $s->read(all => [{sid => $s->new_stream(), fin => 1}]);
+
+	my ($frame) = grep { $_->{type} eq "HEADERS" } @{ $frames };
+	is($frame->{headers}{'x-session'}, '.', 'session not reused');
+
+	my $psk_list = $s->{psk_list};
+
+	$s = Test::Nginx::HTTP3->new(9001, psk_list => $psk_list);
+	$frames = $s->read(all => [{sid => $s->new_stream(), fin => 1}]);
+
+	TODO: {
+		my $builder = Test::More->builder;
+		my $old_exported_to = $builder->exported_to;
+		$builder->exported_to('main');
+
+		local $TODO = 'no TLSv1.3 sessions in LibreSSL'
+			if $t->has_module('LibreSSL');
+
+		local $TODO = 'no session tickets' unless $t->has_module('tickets');
+
+		($frame) = grep { $_->{type} eq "HEADERS" } @{ $frames };
+		is($frame->{headers}{'x-session'}, 'r', 'session reused');
+
+		my $got = get_json('/status/http/');
+
+		check_status_zone('location', 'ssl_reuses', $got,
+			{requests => {total => 2}});
+
+		my $ok = check_status_zone('server', 'ssl_reuses', $got,
+			{
+				requests => {total      => 2},
+				ssl      => {handshaked => 2, reuses => 1}
+			},
+			'ssl reuses > 0'
+		);
+		unless ($ok) {
+			$STATUS_ZONES{server}{ssl_reuses}{ssl}{reuses} = 0;
+		}
+
+		$builder->exported_to($old_exported_to);
 	}
 }
 

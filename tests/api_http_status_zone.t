@@ -18,9 +18,9 @@ BEGIN { use FindBin; chdir($FindBin::Bin); }
 use lib 'lib';
 use Test::API qw/%STATUS_ZONES fill_status_zone check_status_zone
 	check_no_status_zone/;
-use Test::Nginx;
+use Test::Nginx qw/:DEFAULT http_end/;
 use Test::Nginx::Stream qw/stream/;
-use Test::Utils qw/get_json :re/;
+use Test::Utils qw/get_json get_json_stable getconn wait_for :re/;
 
 ###############################################################################
 
@@ -288,6 +288,60 @@ http {
             return 200;
         }
     }
+
+    server {
+        listen 127.0.0.1:8098;
+        status_zone discarded;
+
+        location / {
+            status_zone discarded;
+            return 200;
+        }
+    }
+
+    server {
+        listen 127.0.0.1:8099 ssl;
+        status_zone ssl_timedout;
+
+        ssl_certificate rsa.crt;
+        ssl_certificate_key rsa.key;
+
+        client_header_timeout 1s;
+
+        location / {
+            status_zone ssl_timedout;
+            return 200;
+        }
+    }
+
+    server {
+        listen 127.0.0.1:8100 ssl;
+        status_zone ssl_failed;
+
+        ssl_reject_handshake on;
+
+        ssl_certificate rsa.crt;
+        ssl_certificate_key rsa.key;
+
+        location / {
+            status_zone ssl_failed;
+            return 200;
+        }
+    }
+
+    server {
+        listen 127.0.0.1:8101 ssl;
+        status_zone ssl_reuses;
+
+        ssl_certificate rsa.crt;
+        ssl_certificate_key rsa.key;
+
+        location / {
+            add_header X-Session $ssl_session_reused always;
+            status_zone ssl_reuses;
+            return 200;
+        }
+    }
 }
 
 EOF
@@ -329,6 +383,12 @@ my %test_cases = (
 	'ssl_host zone'         => \&test_ssl_host_zone,
 	'ssl_user_agent zone'   => \&test_ssl_user_agent_zone,
 	'ssl_default_host zone' => \&test_ssl_default_host_zone,
+
+	# counters
+	'discarded'    => \&test_discarded,
+	'ssl_timedout' => \&test_ssl_timedout,
+	'ssl_failed'   => \&test_ssl_failed,
+	'ssl_reuses'   => \&test_ssl_reuses,
 );
 
 $t->plan(scalar(keys(%test_cases)) + 2);
@@ -339,14 +399,15 @@ my $b = 'b.example.com';
 
 subtest 'check initial state' => sub {
 	fill_status_zone('server', $_)
-		for (qw(a b map_ssl_user_agent ssl_host server_cert_type sni));
+		for (qw(a b map_ssl_user_agent ssl_host server_cert_type ssl_failed
+			ssl_reuses ssl_timedout sni));
 
 	fill_status_zone('server', $_, {ssl => undef})
-		for (qw(a_host b_host hosts single uri));
+		for (qw(a_host b_host discarded hosts single uri));
 
 	fill_status_zone('location', $_)
-		for (qw(a_host b_host loc1 loc2 locations server_cert_type single
-			sni uri uris));
+		for (qw(a_host b_host discarded loc1 loc2 locations server_cert_type
+			single ssl_failed ssl_reuses ssl_timedout sni uri uris));
 
 	my $got = get_json('/status/http/');
 	for my $type (qw(server location)) {
@@ -673,6 +734,140 @@ sub test_ssl_default_host_zone {
 	check_status_zone('server', 'b', $got,
 		{requests => {total => 1}, ssl => {handshaked => 0}});
 	check_no_status_zone('location', 'b', $got);
+}
+
+###############################################################################
+# Tests for counters that are always zero in the main test scenarios.
+
+sub test_discarded {
+	# Incomplete request - close before sending \r\n\r\n
+	my $s = getconn('127.0.0.1', port(8098));
+	print $s "GET / HTTP/1.0\n";
+	close $s;
+
+	wait_for(sub {
+		my $j = get_json('/status/http/server_zones/discarded/');
+		$j->{requests}{discarded} == 1 && $j->{requests}{processing} == 0;
+	}, 'discarded request finalized', 3);
+
+	my $got = get_json('/status/http/');
+
+	check_status_zone('location', 'discarded', $got, {},
+		'discarded request not recorded');
+	check_status_zone('server', 'discarded', $got,
+		{
+			requests  => {discarded  => 1,  total => 1},
+			data      => {received   => 15, sent  => 0},
+			responses => {},
+			ssl       => undef,
+		},
+		'discarded request recorded'
+	);
+}
+
+sub test_ssl_timedout {
+	my $s = IO::Socket::INET->new(
+		PeerAddr => '127.0.0.1',
+		PeerPort => port(8099),
+		Proto    => 'tcp',
+	) or die "Can't connect: $!";
+
+	# we send only one byte - the TLS record flag (0x16),
+	# but we don't send the rest of the ClientHello
+	$s->syswrite("\x16");
+
+	# wait for client_header_timeout and a bit more
+	get_json_stable('/status/http/server_zones/ssl_timedout/ssl/timedout',
+		$POSITIVE_NUM, 'ssl.timedout recorded', 3);
+
+	close $s;
+
+	my $got = get_json('/status/http/');
+
+	check_status_zone('location', 'ssl_timedout', $got, {},
+		'ssl timedout not recorded');
+
+	check_status_zone('server', 'ssl_timedout', $got,
+		{ssl => {timedout => 1}}, 'ssl timedout > 0');
+}
+
+sub test_ssl_failed {
+	my $r = http_get('/',
+		PeerAddr => '127.0.0.1',
+		PeerPort => port(8100),
+		SSL      => 1,
+	);
+
+	get_json_stable('/status/http/server_zones/ssl_failed/ssl/failed',
+		$POSITIVE_NUM, 'ssl.failed recorded', 3);
+
+	my $got = get_json('/status/http/');
+
+	check_status_zone('location', 'ssl_failed', $got, {},
+		'ssl failed not recorded');
+
+	check_status_zone('server', 'ssl_failed', $got, {ssl => {failed => 1}});
+}
+
+sub test_ssl_reuses {
+	my $t = shift;
+
+	# Establish session, then reuse it
+
+	my $s1 = http_get('/',
+		PeerAddr => '127.0.0.1',
+		PeerPort => port(8101),
+		start    => 1,
+		SSL      => 1,
+		SSL_session_cache_size => 100
+	);
+	my $r = http_end($s1);
+	like($r, qr/^X-Session: \.\s*$/m, 'session not reused');
+
+	TODO: {
+		my $builder = Test::More->builder;
+		my $old_exported_to = $builder->exported_to;
+		$builder->exported_to('main');
+
+		local $TODO = 'no session tickets' unless $t->has_module('tickets');
+		local $TODO = 'no TLSv1.3 sessions, old Net::SSLeay'
+			if $Net::SSLeay::VERSION < 1.88;
+		local $TODO = 'no TLSv1.3 sessions, old IO::Socket::SSL'
+			if $IO::Socket::SSL::VERSION < 2.061;
+		local $TODO = 'no TLSv1.3 sessions in LibreSSL'
+			if $t->has_module('LibreSSL');
+		local $TODO = 'no TLSv1.3 sessions in Net::SSLeay (LibreSSL)'
+			if Net::SSLeay::constant("LIBRESSL_VERSION_NUMBER");
+
+		my $s2 = http_get('/',
+			PeerAddr => '127.0.0.1',
+			PeerPort => port(8101),
+			start    => 1,
+			SSL      => 1,
+			SSL_reuse_ctx => $s1
+		);
+		$r = http_end($s2);
+		like($r, qr/^X-Session: r\s*$/m, 'session reused');
+
+		my $got = get_json('/status/http/');
+
+		check_status_zone('location', 'ssl_reuses', $got,
+			{requests => {total => 2}});
+
+		my $ok = check_status_zone('server', 'ssl_reuses', $got,
+			{
+				requests => {total      => 2},
+				ssl      => {handshaked => 2, reuses => 1}
+			},
+			'ssl reuses > 0'
+		);
+
+		unless ($ok) {
+			$STATUS_ZONES{server}{ssl_reuses}{ssl}{reuses} = 0;
+		}
+
+		$builder->exported_to($old_exported_to);
+	}
 }
 
 ###############################################################################

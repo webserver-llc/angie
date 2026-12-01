@@ -222,6 +222,8 @@ ngx_quic_run(ngx_connection_t *c, ngx_quic_conf_t *conf)
 
     ngx_log_debug0(NGX_LOG_DEBUG_EVENT, c->log, 0, "quic run");
 
+    c->read->handler = ngx_quic_input_handler;
+
     rc = ngx_quic_handle_datagram(c, c->buffer, conf);
     if (rc != NGX_OK) {
         ngx_quic_close_connection(c, rc);
@@ -238,8 +240,6 @@ ngx_quic_run(ngx_connection_t *c, ngx_quic_conf_t *conf)
     }
 
     ngx_quic_connstate_dbg(c);
-
-    c->read->handler = ngx_quic_input_handler;
 
     return;
 }

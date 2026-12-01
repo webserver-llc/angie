@@ -176,9 +176,18 @@ $s->h2_window(2**21);
 
 $sid = $s->new_stream();
 
-# wait server to finish and close socket if lingering close were disabled
+# Wait for the response before reloading.  This puts the connection
+# into the idle state targeted below and, more importantly, guarantees
+# that the request is initialized on the server: until that happens a
+# graceful shutdown closes the connection without sending GOAWAY.
 
-select undef, undef, undef, 0.1;
+$frames = $s->read(all => [{ sid => $sid, fin => 1 }]);
+($frame) = grep { $_->{type} eq "HEADERS" } @$frames;
+is($frame->{headers}->{':status'}, 200, 'graceful shutdown in idle - response');
+
+@data = grep { $_->{type} eq "DATA" } @$frames;
+$sum = eval join '+', map { $_->{length} } @data;
+is($sum, 400000, 'graceful shutdown in idle - all data received');
 
 ok($t->reload(), 'reloaded');
 
@@ -186,17 +195,10 @@ select undef, undef, undef, 0.3;
 
 $s->h2_ping("SEE-THIS");
 
-$frames = $s->read(all => [{ sid => $sid, fin => 1 }, { type => 'GOAWAY' }]);
-
-($frame) = grep { $_->{type} eq "HEADERS" } @$frames;
-is($frame->{headers}->{':status'}, 200, 'graceful shutdown in idle');
-
-@data = grep { $_->{type} eq "DATA" } @$frames;
-$sum = eval join '+', map { $_->{length} } @data;
-is($sum, 400000, 'graceful shutdown in idle - all data received');
-
+$frames = $s->read(all => [{ type => 'GOAWAY' }]);
 ($frame) = grep { $_->{type} eq "GOAWAY" } @$frames;
 ok($frame, 'graceful shutdown in idle - GOAWAY');
 is($frame->{last_sid}, $sid, 'graceful shutdown in idle - GOAWAY last stream');
+
 }
 ###############################################################################

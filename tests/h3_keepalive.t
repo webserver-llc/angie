@@ -25,7 +25,7 @@ select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
 my $t = Test::Nginx->new()->has(qw/http http_v3 cryptx/)
-	->has_daemon('openssl')->plan(16)
+	->has_daemon('openssl')->plan(17)
 	->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
@@ -170,18 +170,24 @@ is($frame->{last_sid}, 8, 'keepalive time limit - GOAWAY last stream');
 # graceful shutdown in idle state
 
 SKIP: {
-skip 'reload is not working (perl >= 5.32 required)', 3
+skip 'reload is not working (perl >= 5.32 required)', 4
 	unless $t->has_feature('reload');
 
 $s = Test::Nginx::HTTP3->new();
 $sid = $s->new_stream();
 
-select undef, undef, undef, 0.1;
+# Wait for the response before reloading.  This puts the connection
+# into the idle state targeted below and, more importantly, guarantees
+# that the request is initialized on the server: until that happens a
+# graceful shutdown closes the connection without sending GOAWAY.
+
+$frames = $s->read(all => [{ sid => $sid, fin => 1 }]);
+($frame) = grep { $_->{type} eq "HEADERS" } @$frames;
+is($frame->{headers}->{':status'}, 200, 'graceful shutdown - response');
 
 ok($t->reload(), 'reloaded');
 
 $frames = $s->read(all => [{ type => 'GOAWAY' }]);
-
 ($frame) = grep { $_->{type} eq "GOAWAY" } @$frames;
 is($frame->{sid}, 3, 'graceful shutdown - GOAWAY stream type');
 is($frame->{last_sid}, 4, 'graceful shutdown - GOAWAY last stream');

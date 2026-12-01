@@ -9,6 +9,19 @@
 
 <change type="security">
 <para lang="ru">
+при использовании HTTP/3 обработка специально созданных сообщений клиента
+могла приводить к падению рабочего процесса;
+Спасибо Андрею Кувшинову за сообщение об уязвимости.
+</para>
+<para lang="en">
+when HTTP/3 was used, processing of specially crafted messages from a client
+might lead to a worker process crash;
+Thanks to Andrey Kuvshinov for the vulnerability report.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
 при использовании HTTP/3 с валидацией клиентских сертификатов по OCSP,
 в условиях нехватки свободных соединений (директива "worker_connections"),
 QUIC-соединение могло быть ошибочно закрыто, что приводило к повреждению

@@ -17,7 +17,6 @@ typedef struct {
 } ngx_http_v3_uni_stream_t;
 
 
-static void ngx_http_v3_close_uni_stream(ngx_connection_t *c);
 static void ngx_http_v3_uni_read_handler(ngx_event_t *rev);
 static void ngx_http_v3_uni_dummy_read_handler(ngx_event_t *wev);
 static void ngx_http_v3_uni_dummy_write_handler(ngx_event_t *wev);
@@ -76,7 +75,7 @@ ngx_http_v3_init_uni_stream(ngx_connection_t *c)
 }
 
 
-static void
+void
 ngx_http_v3_close_uni_stream(ngx_connection_t *c)
 {
     ngx_pool_t                *pool;

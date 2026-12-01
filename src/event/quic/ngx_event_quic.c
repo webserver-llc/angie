@@ -1961,6 +1961,16 @@ ngx_quic_handle_frames(ngx_connection_t *c, ngx_quic_header_t *pkt)
             break;
 
         case NGX_QUIC_FT_HANDSHAKE_DONE:
+
+            if (c->ssl == NULL || !c->ssl->handshaked) {
+                ngx_log_error(NGX_LOG_INFO, c->log, 0,
+                              "quic HANDSHAKE_DONE frame before "
+                              "handshake completion");
+
+                qc->error = NGX_QUIC_ERR_PROTOCOL_VIOLATION;
+                return NGX_ERROR;
+            }
+
             ngx_quic_streams_notify_write(c);
             break;
 

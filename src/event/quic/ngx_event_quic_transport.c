@@ -1212,17 +1212,19 @@ error:
 static ngx_int_t
 ngx_quic_frame_allowed(ngx_quic_header_t *pkt, ngx_uint_t frame_type)
 {
-    uint8_t  ptype;
+    uint8_t  ptype, mask;
 
 #define PKT_SRV  0x10
 #define PKT_CLN  0x20
 #define PKT_ANY  0x30
 
+#define PKT_TYPE  0x0F
+
     /*
      * RFC 9000, 12.4. Frames and Frame Types: Table 3
      *
      * Frame permissions per packet: 6 bits: CSIH01
-     * Two high bits: 'allowed on client' and 'allowed on server'
+     * Two high bits: 'is from client' and 'is from server'
      */
     static uint8_t ngx_quic_frame_masks[] = {
          /* PADDING */               0xF | PKT_ANY,
@@ -1232,7 +1234,7 @@ ngx_quic_frame_allowed(ngx_quic_header_t *pkt, ngx_uint_t frame_type)
          /* RESET_STREAM */          0x3 | PKT_ANY,
          /* STOP_SENDING */          0x3 | PKT_ANY,
          /* CRYPTO */                0xD | PKT_ANY,
-         /* NEW_TOKEN */             0x0 | PKT_SRV, /* only sent by server */
+         /* NEW_TOKEN */             0x1 | PKT_SRV,
          /* STREAM */                0x3 | PKT_ANY,
          /* STREAM1 */               0x3 | PKT_ANY,
          /* STREAM2 */               0x3 | PKT_ANY,
@@ -1255,7 +1257,7 @@ ngx_quic_frame_allowed(ngx_quic_header_t *pkt, ngx_uint_t frame_type)
          /* PATH_RESPONSE */         0x1 | PKT_ANY,
          /* CONNECTION_CLOSE */      0xF | PKT_ANY,
          /* CONNECTION_CLOSE2 */     0x3 | PKT_ANY,
-         /* HANDSHAKE_DONE */        0x0 | PKT_SRV, /* only sent by server */
+         /* HANDSHAKE_DONE */        0x1 | PKT_SRV,
     };
 
     if (ngx_quic_long_pkt(pkt->flags)) {
@@ -1275,8 +1277,9 @@ ngx_quic_frame_allowed(ngx_quic_header_t *pkt, ngx_uint_t frame_type)
     }
 
     ptype |= (pkt->server ? PKT_SRV : PKT_CLN);
+    mask = ngx_quic_frame_masks[frame_type];
 
-    if (ptype & ngx_quic_frame_masks[frame_type]) {
+    if ((ptype & mask & PKT_TYPE) && (ptype & mask & PKT_ANY)) {
         return NGX_OK;
     }
 

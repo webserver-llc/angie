@@ -9,6 +9,19 @@
 
 <change type="security">
 <para lang="ru">
+HTTP/3-клиент мог вызывать избыточное использование ресурсов сервера;
+проблема существовала начиная с версии 1.4.0;
+Спасибо Андрею Кувшинову за сообщение об уязвимости.
+</para>
+<para lang="en">
+HTTP/3 client might cause excessive server resource usage;
+the bug was present since 1.4.0;
+Thanks to Andrey Kuvshinov for the vulnerability report.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
 при использовании HTTP/3 обработка специально созданных сообщений клиента
 могла приводить к падению рабочего процесса;
 Спасибо Андрею Кувшинову за сообщение об уязвимости.

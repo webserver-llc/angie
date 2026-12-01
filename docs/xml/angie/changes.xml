@@ -7,6 +7,19 @@
 
 <changes ver="1.12.8" date="">
 
+<change type="bugfix">
+<para lang="ru">
+попытка открыть двунаправленный HTTP/3-поток проксируемым сервером
+приводила к падению рабочего процесса.
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+an attempt by the proxied server to open a bidirectional HTTP/3 stream
+led to a worker process crash.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
 </changes>
 
 

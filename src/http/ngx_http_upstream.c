@@ -7967,7 +7967,7 @@ ngx_http_v3_upstream_init_ssl(ngx_connection_t *c, void *data)
     ngx_http_request_t   *r;
     ngx_http_upstream_t  *u;
 
-    if (sc == NULL) {
+    if (sc == NULL || sc->idle) {
         ngx_log_error(NGX_LOG_INFO, c->log, 0,
                       "http3 stream cannot be reused");
         return NGX_ERROR;

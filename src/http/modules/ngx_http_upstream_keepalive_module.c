@@ -429,6 +429,11 @@ ngx_http_upstream_close_keepalive_peer(ngx_peer_connection_t *pc, void *data,
 
     c->data = item;
     c->idle = 1;
+#if (NGX_HTTP_V3)
+    if (c->quic) {
+        ngx_quic_client_set_ssl_data(c->quic->parent, NULL);
+    }
+#endif
     c->log = ngx_cycle->log;
     c->read->log = ngx_cycle->log;
     c->write->log = ngx_cycle->log;

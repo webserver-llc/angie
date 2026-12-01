@@ -259,7 +259,7 @@ ngx_quic_reset_stream(ngx_connection_t *c, ngx_uint_t err)
     pc = c->quic->parent;
     qc = ngx_quic_get_connection(pc);
 
-    if (qc->client && !pc->ssl->handshaked) {
+    if (qc->client && (pc->ssl == NULL || !pc->ssl->handshaked)) {
         /* the stream was created early, do not try to send anything */
         return NGX_OK;
     }
@@ -323,7 +323,7 @@ ngx_quic_shutdown_stream(ngx_connection_t *c, int how)
     pc = c->quic->parent;
     qc = ngx_quic_get_connection(pc);
 
-    if (qc->client && !pc->ssl->handshaked) {
+    if (qc->client && (pc->ssl == NULL || !pc->ssl->handshaked)) {
         /* the stream was created early, do not try to send anything */
         return NGX_OK;
     }

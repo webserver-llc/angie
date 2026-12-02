@@ -7723,7 +7723,10 @@ ngx_http_v3_proxy_input_filter_init(void *data)
         u->length = 0;
 
     } else if (u->headers_in.content_length_n == 0) {
-        /* empty body: special case as filter won't be called */
+        /*
+         * empty body: the filter may still be called
+         * for zero-length DATA frames
+         */
 
         u->pipe->length = 0;
         u->length = 0;
@@ -7806,6 +7809,37 @@ ngx_http_v3_proxy_non_buffered_copy_filter(void *data, ssize_t bytes)
 
         /* need to consume ctx->st.length bytes and then parse again */
 
+        if (u->length != -1 && (off_t) st->length > u->length) {
+
+            if (u->headers_in.status_n == NGX_HTTP_NO_CONTENT
+                || u->headers_in.status_n == NGX_HTTP_NOT_MODIFIED
+                || ctx->head)
+            {
+                /* data in a response with no content; RFC 9110, 6.4.1 */
+
+                ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
+                              "http3 upstream sent data in a response "
+                              "with no content");
+
+                u->keepalive = 0;
+
+                return NGX_OK;
+            }
+
+            /*
+             * the DATA frame is longer than the rest of "Content-Length";
+             * RFC 9114, 4.1.2 - malformed request or response
+             */
+
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                          "http3 upstream sent more data than specified in "
+                          "\"Content-Length\" header");
+
+            u->keepalive = 0;
+
+            return NGX_ERROR;
+        }
+
         cl = ngx_chain_get_free_buf(r->pool, &u->free_bufs);
         if (cl == NULL) {
             return NGX_ERROR;
@@ -7875,18 +7909,6 @@ ngx_http_v3_proxy_copy_filter(ngx_event_pipe_t *p, ngx_buf_t *buf)
         return NGX_OK;
     }
 
-    if (p->length == 0) {
-        ngx_log_error(NGX_LOG_WARN, p->log, 0,
-                      "upstream sent more data than specified in "
-                      "\"Content-Length\" header");
-
-        r = p->input_ctx;
-        r->upstream->keepalive = 0;
-        p->upstream_done = 1;
-
-        return NGX_OK;
-    }
-
     r = p->input_ctx;
     u = r->upstream;
 
@@ -7927,6 +7949,38 @@ ngx_http_v3_proxy_copy_filter(ngx_event_pipe_t *p, ngx_buf_t *buf)
         }
 
         /* need to consume ctx->st.length bytes and then parse again */
+
+        if (p->length != -1 && (off_t) st->length > p->length) {
+
+            if (u->headers_in.status_n == NGX_HTTP_NO_CONTENT
+                || u->headers_in.status_n == NGX_HTTP_NOT_MODIFIED
+                || ctx->head)
+            {
+                /* data in a response with no content; RFC 9110, 6.4.1 */
+
+                ngx_log_error(NGX_LOG_WARN, p->log, 0,
+                              "http3 upstream sent data in a response "
+                              "with no content");
+
+                u->keepalive = 0;
+                p->upstream_done = 1;
+
+                return NGX_OK;
+            }
+
+            /*
+             * the DATA frame is longer than the rest of "Content-Length";
+             * RFC 9114, 4.1.2 - malformed request or response
+             */
+
+            ngx_log_error(NGX_LOG_ERR, p->log, 0,
+                          "http3 upstream sent more data than specified in "
+                          "\"Content-Length\" header");
+
+            u->keepalive = 0;
+
+            return NGX_ERROR;
+        }
 
         cl = ngx_chain_get_free_buf(p->pool, &p->free);
         if (cl == NULL) {

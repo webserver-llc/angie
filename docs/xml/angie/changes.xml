@@ -9,6 +9,45 @@
 
 <change type="bugfix">
 <para lang="ru">
+при проксировании по HTTP/3 в случае получения пустого DATA-фрейма
+в ответе с "Content-Length: 0" в лог ошибок выводилось некорректное
+предупреждение "upstream sent more data than specified", и соединение
+с проксируемым сервером не переиспользовалось.
+</para>
+<para lang="en">
+when proxying over HTTP/3, if an empty DATA frame was received in a response
+with "Content-Length: 0", an incorrect warning "upstream sent more data than
+specified" was logged, and the connection to the proxied server was not
+reused.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+при проксировании по HTTP/3 ответы, содержащие больше данных, чем указано в
+заголовке "Content-Length", не отклонялись и могли быть переданы клиенту
+либо отброшены с предупреждением; теперь такие ответы отклоняются с
+сообщением об ошибке.  Кроме того, данные в ответе, который не должен иметь
+тело (204, 304 или ответ на HEAD-запрос; RFC 9110, раздел 6.4.1), теперь
+отбрасываются с предупреждением, а ответ передается клиенту; соединение с
+проксируемым сервером при этом не переиспользуется.  При отсутствии
+буферизации такие данные ранее могли быть переданы клиенту.
+</para>
+<para lang="en">
+when proxying over HTTP/3, responses with more data than specified in the
+"Content-Length" header were not rejected and could be passed to the client
+or discarded with a warning; now such responses are rejected with an error.
+In addition, data in a response that must not have content (204, 304, or a
+response to a HEAD request; RFC 9110, Section 6.4.1) is now discarded with
+a warning, and the response is delivered to the client; the connection to
+the proxied server is not reused.  Without buffering, such data could
+previously be passed to the client.
+</para>
+</change>
+
+
+<change type="bugfix">
+<para lang="ru">
 попытка открыть двунаправленный HTTP/3-поток проксируемым сервером
 приводила к падению рабочего процесса.
 Спасибо Андрею Кувшинову за сообщение об ошибке.

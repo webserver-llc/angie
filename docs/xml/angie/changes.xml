@@ -9,6 +9,19 @@
 
 <change type="bugfix">
 <para lang="ru">
+при использовании сторонних модулей балансировки, например
+ngx_stream_lua_module, рабочий процесс мог завершиться аварийно;
+проблема появилась в 1.12.0.
+</para>
+<para lang="en">
+when third-party balancing modules such as ngx_stream_lua_module were
+used, the worker process might crash;
+the bug had appeared in 1.12.0.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 при проксировании по HTTP/3 ответ от проксируемого сервера, завершающийся
 блоком трейлеров, отбрасывался целиком: клиент получал пустой ответ, ошибка
 при этом не регистрировалась.  Кроме того, тело ответа меньшего размера, чем

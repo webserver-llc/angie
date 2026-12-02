@@ -3085,7 +3085,9 @@ done:
         }
     }
 
-    if (u->peer.notify_mask & NGX_HTTP_UPSTREAM_NOTIFY_HEADER) {
+    if (u->peer.notify
+        && (u->peer.notify_mask & NGX_HTTP_UPSTREAM_NOTIFY_HEADER))
+    {
         u->peer.notify(&u->peer, u->peer.data, NGX_HTTP_UPSTREAM_NOTIFY_HEADER);
     }
 

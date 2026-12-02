@@ -936,6 +936,7 @@ ngx_mail_proxy_send_proxy_protocol(ngx_mail_session_t *s)
     ngx_log_debug0(NGX_LOG_DEBUG_MAIL, s->connection->log, 0,
                    "mail proxy send PROXY protocol header");
 
+    ngx_memzero(&proxy_protocol_conf, sizeof(ngx_proxy_protocol_conf_t));
     proxy_protocol_conf.version = 1;
 
     buf = ngx_proxy_protocol_write(s->connection, &proxy_protocol_conf, &p);

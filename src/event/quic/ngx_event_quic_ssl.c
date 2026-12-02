@@ -976,6 +976,7 @@ ngx_quic_init_connection(ngx_connection_t *c)
     if (c->ssl) {
         /* retry packet case: reinit ssl */
         SSL_free(c->ssl->connection);
+        c->ssl = NULL;
     }
 
     if (ngx_ssl_create_connection(qc->conf->ssl, c, flags) != NGX_OK) {

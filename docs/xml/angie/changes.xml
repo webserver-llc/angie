@@ -9,6 +9,19 @@
 
 <change type="bugfix">
 <para lang="ru">
+ошибка инициализации TLS на QUIC-соединении при получении Retry-пакета
+могла привести к повреждению памяти рабочего процесса.
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+TLS initialization error on a QUIC connection upon receiving a Retry packet
+might lead to worker process memory corruption.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 при использовании сторонних модулей балансировки, например
 ngx_stream_lua_module, рабочий процесс мог завершиться аварийно;
 проблема появилась в 1.12.0.

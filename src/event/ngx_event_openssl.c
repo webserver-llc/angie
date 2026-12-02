@@ -2716,6 +2716,7 @@ enum ssl_select_cert_result_t ngx_ssl_select_certificate(
 ngx_int_t
 ngx_ssl_create_connection(ngx_ssl_t *ssl, ngx_connection_t *c, ngx_uint_t flags)
 {
+    ngx_ssl_conn_t        *ssl_conn;
     ngx_ssl_connection_t  *sc;
 
     sc = ngx_pcalloc(c->pool, sizeof(ngx_ssl_connection_t));
@@ -2734,37 +2735,44 @@ ngx_ssl_create_connection(ngx_ssl_t *ssl, ngx_connection_t *c, ngx_uint_t flags)
     }
 #endif
 
-    sc->connection = SSL_new(ssl->ctx);
+    ssl_conn = SSL_new(ssl->ctx);
 
-    if (sc->connection == NULL) {
+    if (ssl_conn == NULL) {
         ngx_ssl_error(NGX_LOG_ALERT, c->log, 0, "SSL_new() failed");
         return NGX_ERROR;
     }
 
-    if (SSL_set_fd(sc->connection, c->fd) == 0) {
+    if (SSL_set_fd(ssl_conn, c->fd) == 0) {
         ngx_ssl_error(NGX_LOG_ALERT, c->log, 0, "SSL_set_fd() failed");
-        return NGX_ERROR;
+        goto failed;
     }
 
     if (flags & NGX_SSL_CLIENT) {
-        SSL_set_connect_state(sc->connection);
+        SSL_set_connect_state(ssl_conn);
 
     } else {
-        SSL_set_accept_state(sc->connection);
+        SSL_set_accept_state(ssl_conn);
 
 #ifdef SSL_OP_NO_RENEGOTIATION
-        SSL_set_options(sc->connection, SSL_OP_NO_RENEGOTIATION);
+        SSL_set_options(ssl_conn, SSL_OP_NO_RENEGOTIATION);
 #endif
     }
 
-    if (SSL_set_ex_data(sc->connection, ngx_ssl_connection_index, c) == 0) {
+    if (SSL_set_ex_data(ssl_conn, ngx_ssl_connection_index, c) == 0) {
         ngx_ssl_error(NGX_LOG_ALERT, c->log, 0, "SSL_set_ex_data() failed");
-        return NGX_ERROR;
+        goto failed;
     }
 
+    sc->connection = ssl_conn;
     c->ssl = sc;
 
     return NGX_OK;
+
+failed:
+
+    SSL_free(ssl_conn);
+
+    return NGX_ERROR;
 }
 
 

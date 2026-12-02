@@ -11,7 +11,7 @@ use Exporter qw/import/;
 BEGIN {
 	our @EXPORT_OK = qw/
 		api_status traverse_api_status %STATUS_ZONES
-		fill_status_zone check_status_zone check_no_status_zone
+		fill_status_zone check_status_zone check_no_status_zone wait_zone
 	/;
 }
 
@@ -19,7 +19,7 @@ use Test::Deep qw/
 	any re hash_each subhashof cmp_deeply cmp_details deep_diag ignore /;
 use Test::More;
 
-use Test::Utils qw/:json :re deep_merge get_caller/;
+use Test::Utils qw/:json :re deep_merge get_caller wait_for/;
 
 my %default_http_location_zone = (
 	requests  => {
@@ -147,8 +147,8 @@ sub check_status_zone {
 		fill_status_zone($t, $zone, $add // {});
 
 		my $zones = $ZONE_PROFILES{$t}{zones}->($got);
-		my $res = cmp_deeply($zones->{$zone},
-			$STATUS_ZONES{$t}{$zone}, "'$zone' $t zone" . $subname);
+		my $res = cmp_deeply($zones->{$zone}, $STATUS_ZONES{$t}{$zone},
+			"'$zone' $t zone" . $subname);
 
 		unless ($res) {
 			diag explain {
@@ -172,6 +172,18 @@ sub check_no_status_zone {
 		ok(!exists $ZONE_PROFILES{$t}{zones}->($got)->{$zone},
 			"'$zone' $t zone does not exist");
 	}
+}
+
+sub wait_zone {
+	my ($type, $zone, $total) = @_;
+
+	wait_for(
+		sub {
+			my $j = get_json("/status/http/${type}_zones/$zone/requests");
+			($j->{processing} // 0) == 0 && $j->{total} == $total;
+		},
+		"zone '$zone' finalized ($total)"
+	);
 }
 
 #-----------------------------------#

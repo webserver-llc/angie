@@ -7784,7 +7784,7 @@ ngx_http_v3_proxy_non_buffered_copy_filter(void *data, ssize_t bytes)
 
         if (st->length == 0) {
 
-            rc = ngx_http_v3_parse_data(r->connection, st, buf);
+            rc = ngx_http_v3_parse_data(u->peer.connection, st, buf);
 
             ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
                            "ngx_http_v3_parse_data rc:%i st->length: %ui",
@@ -7799,8 +7799,35 @@ ngx_http_v3_proxy_non_buffered_copy_filter(void *data, ssize_t bytes)
             }
 
             if (rc == NGX_DONE) {
-                /* TODO: trailers */
+
+                /*
+                 * the trailers frame is consumed and skipped
+                 * by the parser, the rest of the stream is discarded
+                 */
+
+                if (u->length > 0) {
+
+                    /*
+                     * the message body is shorter than specified
+                     * in "Content-Length";
+                     * RFC 9114, 4.1.2 - malformed request or response
+                     */
+
+                    ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                                  "http3 upstream sent less data than "
+                                  "specified in \"Content-Length\" header");
+
+                    u->keepalive = 0;
+
+                    return NGX_ERROR;
+                }
+
                 u->length = 0;
+
+                /* discard the rest of the stream */
+                buf->pos = buf->last;
+
+                break;
             }
 
             /* rc == NGX_OK */
@@ -7925,7 +7952,7 @@ ngx_http_v3_proxy_copy_filter(ngx_event_pipe_t *p, ngx_buf_t *buf)
     while (buf->pos < buf->last) {
 
         if (st->length == 0) {
-            rc = ngx_http_v3_parse_data(r->connection, st, buf);
+            rc = ngx_http_v3_parse_data(u->peer.connection, st, buf);
 
             ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
                            "ngx_http_v3_parse_data rc:%i st->length: %ui",
@@ -7940,8 +7967,35 @@ ngx_http_v3_proxy_copy_filter(ngx_event_pipe_t *p, ngx_buf_t *buf)
             }
 
             if (rc == NGX_DONE) {
-                /* TODO: trailers */
+
+                /*
+                 * the trailers frame is consumed and skipped
+                 * by the parser, the rest of the stream is discarded
+                 */
+
+                if (p->length > 0) {
+
+                    /*
+                     * the message body is shorter than specified
+                     * in "Content-Length";
+                     * RFC 9114, 4.1.2 - malformed request or response
+                     */
+
+                    ngx_log_error(NGX_LOG_ERR, p->log, 0,
+                                  "http3 upstream sent less data than "
+                                  "specified in \"Content-Length\" header");
+
+                    u->keepalive = 0;
+
+                    return NGX_ERROR;
+                }
+
                 p->length = 0;
+
+                /* discard the rest of the stream */
+                buf->pos = buf->last;
+
+                break;
             }
 
             /* rc == NGX_OK */

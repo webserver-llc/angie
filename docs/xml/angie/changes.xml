@@ -9,6 +9,25 @@
 
 <change type="bugfix">
 <para lang="ru">
+при проксировании по HTTP/3 ответ от проксируемого сервера, завершающийся
+блоком трейлеров, отбрасывался целиком: клиент получал пустой ответ, ошибка
+при этом не регистрировалась.  Кроме того, тело ответа меньшего размера, чем
+указано в заголовке "Content-Length", при наличии трейлеров не отклонялось
+как некорректное (RFC 9114, раздел 4.1.2).  Теперь блок трейлеров
+корректно пропускается, а такие ответы отклоняются с сообщением об ошибке.
+</para>
+<para lang="en">
+when proxying over HTTP/3, an upstream response ending with a trailer block
+was discarded entirely: the client received an empty response, and no error
+was logged.  In addition, a response body shorter than specified in the
+"Content-Length" header was not rejected as malformed (RFC 9114, Section
+4.1.2) if followed by a trailer block.  Now the trailer block is properly
+skipped, and such responses are rejected with an error.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 при проксировании по HTTP/3 в случае получения пустого DATA-фрейма
 в ответе с "Content-Length: 0" в лог ошибок выводилось некорректное
 предупреждение "upstream sent more data than specified", и соединение

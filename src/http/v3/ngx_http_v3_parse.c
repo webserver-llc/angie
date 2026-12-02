@@ -1829,12 +1829,19 @@ ngx_http_v3_parse_data(ngx_connection_t *c, ngx_http_v3_parse_data_t *st,
         sw_start = 0,
         sw_type,
         sw_length,
-        sw_skip
+        sw_skip,
+        sw_done
     };
 
     for ( ;; ) {
 
         switch (st->state) {
+
+        case sw_done:
+
+            /* the trailers section is received, ignore the rest */
+
+            return NGX_DONE;
 
         case sw_start:
 
@@ -1852,11 +1859,6 @@ ngx_http_v3_parse_data(ngx_connection_t *c, ngx_http_v3_parse_data_t *st,
             }
 
             st->type = st->vlint.value;
-
-            if (st->type == NGX_HTTP_V3_FRAME_HEADERS) {
-                /* trailers */
-                goto done;
-            }
 
             if (ngx_http_v3_is_v2_frame(st->type)
                 || st->type == NGX_HTTP_V3_FRAME_GOAWAY
@@ -1891,6 +1893,11 @@ ngx_http_v3_parse_data(ngx_connection_t *c, ngx_http_v3_parse_data_t *st,
                 break;
             }
 
+            if (st->type == NGX_HTTP_V3_FRAME_HEADERS) {
+                /* trailers */
+                goto done;
+            }
+
             st->state = sw_type;
             return NGX_OK;
 
@@ -1899,6 +1906,11 @@ ngx_http_v3_parse_data(ngx_connection_t *c, ngx_http_v3_parse_data_t *st,
             rc = ngx_http_v3_parse_skip(b, &st->skip);
             if (rc != NGX_DONE) {
                 return rc;
+            }
+
+            if (st->type == NGX_HTTP_V3_FRAME_HEADERS) {
+                /* trailers */
+                goto done;
             }
 
             st->state = sw_type;
@@ -1910,7 +1922,19 @@ done:
 
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, c->log, 0, "http3 parse data done");
 
-    st->state = sw_start;
+    /*
+     * the trailers field section is discarded without decoding;
+     * RFC 9204, 2.2.2.2 - abandonment of a stream
+     */
+
+    if (c->quic) {
+        if (ngx_http_v3_send_cancel_stream(c, c->quic->id) != NGX_OK) {
+            return NGX_ERROR;
+        }
+    }
+
+    st->length = 0;
+    st->state = sw_done;
     return NGX_DONE;
 }
 

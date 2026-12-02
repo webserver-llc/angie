@@ -35,6 +35,11 @@ typedef struct {
     socklen_t                          socklen;
     ngx_sockaddr_t                     sockaddr;
 
+    ngx_int_t                       (*create_request)(ngx_http_request_t *r);
+#if (NGX_HTTP_SSL || NGX_COMPAT)
+    ngx_http_complex_value_t          *ssl_name;
+#endif
+
 #if (NGX_API && NGX_HTTP_UPSTREAM_ZONE)
     ngx_http_upstream_rr_peers_t      *rr_peers;
 #endif
@@ -231,6 +236,36 @@ ngx_http_upstream_connect_keepalive_peer(ngx_peer_connection_t *pc, void *data)
                          item->socklen, pc->socklen)
             == 0)
         {
+            /*
+             * The connection may only be reused by a request that speaks
+             * the same protocol over the same transport: the cache keeps
+             * both TCP connections and QUIC streams, plain and TLS
+             * connections, and connections carrying different protocols
+             * (HTTP/1.x, HTTP/2, HTTP/3, HTTP/0.9 over QUIC, DNS).
+             * The same usage, on the other hand, may legitimately switch
+             * transports (see ngx_http_doh_reinit_request()).
+             */
+
+#if (NGX_HTTP_V3)
+            if ((c->quic != NULL) != (r->upstream->h3 != 0)) {
+                continue;
+            }
+#endif
+
+#if (NGX_HTTP_SSL || NGX_COMPAT)
+            if ((c->ssl != NULL) != (r->upstream->ssl != 0)) {
+                continue;
+            }
+
+            if (item->ssl_name != r->upstream->conf->ssl_name) {
+                continue;
+            }
+#endif
+
+            if (item->create_request != r->upstream->create_request) {
+                continue;
+            }
+
             ngx_queue_remove(q);
             ngx_queue_insert_head(&kcf->free, q);
 
@@ -414,6 +449,10 @@ ngx_http_upstream_close_keepalive_peer(ngx_peer_connection_t *pc, void *data,
 #endif
 
     item->connection = c;
+    item->create_request = u->create_request;
+#if (NGX_HTTP_SSL || NGX_COMPAT)
+    item->ssl_name = u->conf->ssl_name;
+#endif
 
     pc->connection = NULL;
 

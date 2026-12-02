@@ -38,6 +38,21 @@ Thanks to Andrey Kuvshinov for the error report.
 
 <change type="bugfix">
 <para lang="ru">
+при использовании одного блока "upstream" с "keepalive" в локациях с разными
+протоколами, кэшированное соединение могло ошибочно использоваться в контексте
+другого протокола, что могло привести к падению рабочего процесса.
+спасибо андрею кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when a single "upstream" block with "keepalive" was used in locations with
+different protocols, a cached connection could mistakenly be used in the
+context of another protocol, which could lead to a crash of a worker process;
+thanks to andrey kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 при использовании сторонних модулей балансировки, например
 ngx_stream_lua_module, рабочий процесс мог завершиться аварийно;
 проблема появилась в 1.12.0.

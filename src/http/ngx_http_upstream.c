@@ -1791,7 +1791,7 @@ ngx_http_upstream_connect(ngx_http_request_t *r, ngx_http_upstream_t *u)
 #if (NGX_HTTP_V3)
 
     /* this is cached main quic connection with completed handshake */
-    if (u->peer.cached && c->type == SOCK_DGRAM) {
+    if (u->peer.cached && u->h3 && c->type == SOCK_DGRAM) {
 
         rc = ngx_http_v3_upstream_reuse_connection(r, u, c);
 

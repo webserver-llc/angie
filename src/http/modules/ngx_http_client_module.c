@@ -637,14 +637,17 @@ ngx_http_client_init_request(ngx_connection_t *c, ngx_http_conf_ctx_t *ctx,
     u_char                         *p;
     ngx_http_cleanup_t             *cln;
     ngx_http_request_t             *r;
-    ngx_http_connection_t           hc;
+    ngx_http_connection_t          *hc;
     ngx_http_client_request_ctx_t  *cctx;
 
-    ngx_memzero(&hc, sizeof(ngx_http_connection_t));
+    hc = ngx_pcalloc(c->pool, sizeof(ngx_http_connection_t));
+    if (hc == NULL) {
+        return NGX_ERROR;
+    }
 
-    hc.conf_ctx = ctx;
+    hc->conf_ctx = ctx;
 
-    c->data = &hc;
+    c->data = hc;
 
     r = ngx_http_create_request(c);
     if (r == NULL) {
@@ -653,7 +656,7 @@ ngx_http_client_init_request(ngx_connection_t *c, ngx_http_conf_ctx_t *ctx,
 
     cctx = ngx_pcalloc(r->pool, sizeof(ngx_http_client_request_ctx_t));
     if (cctx == NULL) {
-       return NGX_ERROR;
+        goto failed;
     }
 
     cctx->handler = handler;
@@ -663,7 +666,7 @@ ngx_http_client_init_request(ngx_connection_t *c, ngx_http_conf_ctx_t *ctx,
 
     cln = ngx_http_cleanup_add(r, 0);
     if (cln == NULL) {
-        return NGX_ERROR;
+        goto failed;
     }
 
     cln->handler = ngx_http_client_request_cleanup;

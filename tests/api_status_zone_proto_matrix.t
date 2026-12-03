@@ -27,7 +27,7 @@ use Test::Nginx;
 use Test::Nginx::HTTP2;
 use Test::Nginx::HTTP3;
 use Test::Nginx::Stream qw/stream/;
-use Test::Utils qw/get_json getconn wait_for/;
+use Test::Utils qw/get_json getconn wait_for read_http_header/;
 
 ###############################################################################
 
@@ -346,19 +346,6 @@ sub test_processing {
 }
 
 ###############################################################################
-
-sub read_http_header {
-	my ($s) = @_;
-
-	my $buf = '';
-	while ($buf !~ /\r\n\r\n$/s) {
-		my $r = sysread($s, my $c, 4096);
-		last if !defined($r) || $r == 0;
-		$buf .= $c;
-	}
-
-	return $buf;
-}
 
 sub h2_alpn_connect {
 	my ($port, $sni) = @_;

@@ -15,7 +15,7 @@ BEGIN {
 		patch_json annotate getconn hash_like stream_daemon
 		socket_read trim log2i log2o log2c
 		$TIME_RE $NUM_RE $POSITIVE_NUM is_positive_num get_caller
-		wait_for get_primary_user_group deep_merge /;
+		wait_for get_primary_user_group deep_merge read_http_header /;
 
 	our %EXPORT_TAGS = (
 		json => [
@@ -417,6 +417,19 @@ sub deep_merge {
 	}
 
 	return $merged;
+}
+
+sub read_http_header {
+	my ($s) = @_;
+
+	my $buf = '';
+	while ($buf !~ /\r\n\r\n$/s) {
+		my $r = sysread($s, my $c, 4096);
+		last if !defined($r) || $r == 0;
+		$buf .= $c;
+	}
+
+	return $buf;
 }
 
 1;

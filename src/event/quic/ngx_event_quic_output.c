@@ -562,7 +562,7 @@ static ssize_t
 ngx_quic_output_packet(ngx_connection_t *c, ngx_quic_send_ctx_t *ctx,
     u_char *data, size_t max, size_t min, ngx_uint_t ack_only)
 {
-    size_t                  len, pad, min_payload, max_payload;
+    size_t                  len, min_payload, max_payload;
     u_char                 *p;
     ssize_t                 flen;
     ngx_str_t               res;
@@ -602,14 +602,9 @@ ngx_quic_output_packet(ngx_connection_t *c, ngx_quic_send_ctx_t *ctx,
 
     ngx_quic_init_packet(c, ctx, &pkt, qc->path);
 
-    min_payload = ngx_quic_payload_size(&pkt, min);
-    max_payload = ngx_quic_payload_size(&pkt, max);
-
-    /* RFC 9001, 5.4.2.  Header Protection Sample */
-    pad = 4 - pkt.num_len;
-    min_payload = ngx_max(min_payload, pad);
-
-    if (min_payload > max_payload) {
+    if (ngx_quic_payload_limits(&pkt, min, max, &min_payload, &max_payload)
+        != NGX_OK)
+    {
         return 0;
     }
 
@@ -1331,7 +1326,7 @@ ngx_int_t
 ngx_quic_frame_sendto(ngx_connection_t *c, ngx_quic_frame_t *frame,
     size_t min, ngx_quic_path_t *path)
 {
-    size_t                  max, max_payload, min_payload, pad;
+    size_t                  max, max_payload, min_payload;
     ssize_t                 len, sent;
     ngx_str_t               res;
     ngx_msec_t              now;
@@ -1369,15 +1364,9 @@ ngx_quic_frame_sendto(ngx_connection_t *c, ngx_quic_frame_t *frame,
         min = NGX_QUIC_MIN_INITIAL_SIZE;
     }
 
-    min_payload = ngx_quic_payload_size(&pkt, min);
-    max_payload = ngx_quic_payload_size(&pkt, max);
-
-    /* RFC 9001, 5.4.2.  Header Protection Sample */
-
-    pad = 4 - pkt.num_len;
-    min_payload = ngx_max(min_payload, pad);
-
-    if (min_payload > max_payload) {
+    if (ngx_quic_payload_limits(&pkt, min, max, &min_payload, &max_payload)
+        != NGX_OK)
+    {
         ngx_quic_free_frame(c, frame);
         return NGX_AGAIN;
     }

@@ -97,6 +97,9 @@ static size_t ngx_quic_create_long_header(ngx_quic_header_t *pkt, u_char *out,
 static size_t ngx_quic_create_short_header(ngx_quic_header_t *pkt, u_char *out,
     u_char **pnp);
 static size_t ngx_quic_header_size(ngx_quic_header_t *pkt, size_t rem_len);
+static size_t ngx_quic_packet_size(ngx_quic_header_t *pkt, size_t payload_len);
+static size_t ngx_quic_payload_size(ngx_quic_header_t *pkt, size_t pkt_len);
+static size_t ngx_quic_payload_fill(ngx_quic_header_t *pkt, size_t pkt_len);
 
 static ngx_int_t ngx_quic_frame_allowed(ngx_quic_header_t *pkt,
     ngx_uint_t frame_type);
@@ -604,15 +607,62 @@ ngx_quic_create_version_negotiation(ngx_quic_header_t *pkt, u_char *out)
 }
 
 
+/*
+ * computes the minimum and maximum payload sizes of quic packet
+ * for the "min" and "max" packet size bounds; the minimum payload
+ * is never less than the header protection sample size
+ * (RFC 9001, 5.4.2); returns NGX_ERROR if no packet fits
+ */
+
+ngx_int_t
+ngx_quic_payload_limits(ngx_quic_header_t *pkt, size_t min, size_t max,
+    size_t *min_payload, size_t *max_payload)
+{
+    size_t  pad, min_pl, max_pl;
+
+    min_pl = ngx_quic_payload_fill(pkt, min);
+    max_pl = ngx_quic_payload_size(pkt, max);
+
+    if (min == max && min_pl > max_pl) {
+        /*
+         * some packet sizes are skipped at varint boundaries (RFC 9000,
+         * 17.2); when the exact size is requested (min == max), the packet
+         * falls back to the previous size, so a datagram with an Initial
+         * can come out a byte short of 1200 (RFC 9000, 14.1) and the
+         * Initial is retransmitted; staying within "max" keeps the packet
+         * inside the caller's buffer, and hitting the skipped size exactly
+         * is rare enough to accept
+         */
+        min_pl = max_pl;
+    }
+
+    /* RFC 9001, 5.4.2.  Header Protection Sample */
+
+    pad = 4 - pkt->num_len;
+    min_pl = ngx_max(min_pl, pad);
+
+    if (min_pl > max_pl) {
+        return NGX_ERROR;
+    }
+
+    *min_payload = min_pl;
+    *max_payload = max_pl;
+
+    return NGX_OK;
+}
+
+
 /* returns the amount of payload quic packet of "pkt_len" size may fit or 0 */
-size_t
+
+static size_t
 ngx_quic_payload_size(ngx_quic_header_t *pkt, size_t pkt_len)
 {
     size_t  len;
 
     /*
-     * pkt_len is an upper bound of the 'remainder' packet length
-     * (see RFC 9000, 17.2)
+     * the size of the Length field is estimated from pkt_len, which is
+     * an upper bound of the 'remainder' packet length (RFC 9000, 17.2),
+     * and is then corrected to the exact packet size
      */
 
     len = ngx_quic_header_size(pkt, pkt_len) + NGX_QUIC_TAG_LEN;
@@ -621,7 +671,34 @@ ngx_quic_payload_size(ngx_quic_header_t *pkt, size_t pkt_len)
         return 0;
     }
 
-    return pkt_len - len;
+    len = pkt_len - len;
+
+    while (ngx_quic_packet_size(pkt, len + 1) <= pkt_len) {
+        len++;
+    }
+
+    return len;
+}
+
+
+/*
+ * returns the amount of payload needed to pad quic packet to "pkt_len" size;
+ * some packet sizes are skipped at variable-length integer boundaries,
+ * so the packet may need to be padded past pkt_len
+ */
+
+static size_t
+ngx_quic_payload_fill(ngx_quic_header_t *pkt, size_t pkt_len)
+{
+    size_t  len;
+
+    len = ngx_quic_payload_size(pkt, pkt_len);
+
+    if (ngx_quic_packet_size(pkt, len) < pkt_len) {
+        len++;
+    }
+
+    return len;
 }
 
 
@@ -665,6 +742,21 @@ ngx_quic_header_size(ngx_quic_header_t *pkt, size_t rem_len)
     len += ngx_quic_varint_len(rem_len) + pkt->num_len;
 
     return len;
+}
+
+
+/* returns the size of quic packet with "payload_len" bytes of payload */
+
+static size_t
+ngx_quic_packet_size(ngx_quic_header_t *pkt, size_t payload_len)
+{
+    size_t  rem;
+
+    /* the Length field covers the packet number and payload (RFC 9000, 17.2) */
+
+    rem = pkt->num_len + payload_len + NGX_QUIC_TAG_LEN;
+
+    return ngx_quic_header_size(pkt, rem) + payload_len + NGX_QUIC_TAG_LEN;
 }
 
 

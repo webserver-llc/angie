@@ -373,7 +373,8 @@ ngx_int_t ngx_quic_parse_packet(ngx_quic_header_t *pkt);
 
 size_t ngx_quic_create_version_negotiation(ngx_quic_header_t *pkt, u_char *out);
 
-size_t ngx_quic_payload_size(ngx_quic_header_t *pkt, size_t pkt_len);
+ngx_int_t ngx_quic_payload_limits(ngx_quic_header_t *pkt, size_t min,
+    size_t max, size_t *min_payload, size_t *max_payload);
 
 size_t ngx_quic_create_header(ngx_quic_header_t *pkt, u_char *out,
     u_char **pnp);

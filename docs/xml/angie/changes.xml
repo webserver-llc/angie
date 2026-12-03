@@ -9,6 +9,21 @@
 
 <change type="bugfix">
 <para lang="ru">
+при проксировании по HTTP/3 обработка специально созданного
+Retry-пакета от проксируемого сервера могла приводить к повреждению
+памяти рабочего процесса или его падению;
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when proxying over HTTP/3, processing of a specially crafted Retry
+packet from a proxied server might result in worker process memory
+corruption or a worker process crash;
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 директива "rdp_preread" в модуле "stream" могла не извлечь cookie из
 запроса на соединение RDP, полученного частями, и могла прочитать один байт
 за пределами полученных данных.

@@ -7,6 +7,21 @@
 
 <changes ver="1.13.0" date="">
 
+<change type="bugfix">
+<para lang="ru">
+при проксировании по HTTP/3 обработка специально созданного
+Retry-пакета от проксируемого сервера могла приводить к повреждению
+памяти рабочего процесса или его падению;
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when proxying over HTTP/3, processing of a specially crafted Retry
+packet from a proxied server might result in worker process memory
+corruption or a worker process crash;
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
 <change type="change">
 <para lang="ru">
 директива "acme_max_response_size" больше не принимает значение 0.

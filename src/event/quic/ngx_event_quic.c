@@ -425,6 +425,13 @@ ngx_quic_client_start(ngx_connection_t *c, ngx_quic_header_t *pkt)
         return NGX_ERROR;
     }
 
+    if (pkt->token.len > NGX_QUIC_RETRY_ITAG_LEN + NGX_QUIC_MAX_NEW_TOKEN) {
+        ngx_log_error(NGX_LOG_INFO, c->log, 0,
+                      "quic client retry token is too big: %uz",
+                      pkt->token.len - NGX_QUIC_RETRY_ITAG_LEN);
+        return NGX_ERROR;
+    }
+
     if (ngx_quic_verify_retry_token_integrity(c, pkt) != NGX_OK) {
         /*
          * A client MUST accept and process at most one Retry packet

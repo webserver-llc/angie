@@ -7,6 +7,15 @@
 
 <changes ver="1.13.0" date="">
 
+<change type="change">
+<para lang="ru">
+директива "acme_max_response_size" больше не принимает значение 0.
+</para>
+<para lang="en">
+the "acme_max_response_size" directive no longer accepts the value 0.
+</para>
+</change>
+
 <change type="bugfix">
 <para lang="ru">
 при использовании протокола PROXY версии 1 для соединений с проксируемым

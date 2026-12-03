@@ -370,6 +370,8 @@ static ssize_t ngx_http_acme_parse_dns_request(ngx_connection_t *c, char **err);
 static ngx_buf_t *ngx_http_acme_create_dns_response(ngx_connection_t *c,
     size_t quest_size, uint32_t ttl);
 static char *ngx_acme_dns_ttl_check(ngx_conf_t *cf, void *post, void *data);
+static char *ngx_acme_max_response_size_check(ngx_conf_t *cf, void *post,
+    void *data);
 static ngx_buf_t *ngx_http_acme_create_dns_error_response(ngx_connection_t *c);
 static ngx_int_t ngx_http_acme_run(ngx_acme_session_t *ses);
 static ngx_int_t ngx_http_acme_new_nonce(ngx_acme_session_t *ses);
@@ -437,7 +439,10 @@ static int ngx_clone_table_elt(ngx_pool_t *pool, ngx_str_t *dst,
 static size_t ngx_calc_cert_size(ngx_array_t *domains);
 
 
-static ngx_conf_post_t  ngx_acme_dns_ttl_post = { ngx_acme_dns_ttl_check };
+static ngx_conf_post_t  ngx_acme_dns_ttl_post =
+    { ngx_acme_dns_ttl_check };
+static ngx_conf_post_t  ngx_acme_max_response_size_post =
+    { ngx_acme_max_response_size_check };
 
 
 static const ngx_str_t ngx_acme_challenge_names[] = {
@@ -467,7 +472,7 @@ static ngx_command_t  ngx_http_acme_commands[] = {
       ngx_conf_set_size_slot,
       NGX_HTTP_MAIN_CONF_OFFSET,
       offsetof(ngx_http_acme_main_conf_t, max_response_size),
-      NULL },
+      &ngx_acme_max_response_size_post },
 
     { ngx_string("acme_client"),
       NGX_HTTP_MAIN_CONF|NGX_CONF_2MORE,
@@ -4786,6 +4791,19 @@ ngx_acme_dns_ttl_check(ngx_conf_t *cf, void *post, void *data)
 
     if ((uint64_t) *sp > NGX_MAX_INT32_VALUE) {
         return "value is out of range";
+    }
+
+    return NGX_CONF_OK;
+}
+
+
+static char *
+ngx_acme_max_response_size_check(ngx_conf_t *cf, void *post, void *data)
+{
+    size_t  *sp = data;
+
+    if (*sp == 0) {
+        return "value is too small";
     }
 
     return NGX_CONF_OK;

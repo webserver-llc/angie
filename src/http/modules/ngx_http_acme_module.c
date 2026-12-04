@@ -3712,7 +3712,12 @@ challenge_found:
             NGX_ACME_TERMINATE(authorize, NGX_ERROR);
         }
 
-        /* fall through */
+        if (ngx_http_acme_share_key_auth(ses, &ses->key_auth, 0) == NGX_ERROR)
+        {
+            NGX_ACME_TERMINATE(authorize, NGX_ERROR);
+        }
+
+        break;
 
     case NGX_AC_HTTP_01:
 
@@ -3859,6 +3864,14 @@ ngx_http_acme_share_key_auth(ngx_acme_session_t *ses, ngx_str_t *key_auth,
                       "is too long to fit in shared memory, use "
                       "max_key_auth_size with a value of at least %uz",
                       key_auth->len);
+        return NGX_ERROR;
+    }
+
+    if (token_len > key_auth->len) {
+        /* can't happen? */
+        ngx_log_error(NGX_LOG_CRIT, ses->log, 0,
+                      "internal error: ACME challenge token is longer "
+                      "than the key authorization");
         return NGX_ERROR;
     }
 
@@ -4338,28 +4351,66 @@ ngx_http_acme_get_shared_key_auth(ngx_pool_t *pool, ngx_str_t *token,
 
     ngx_rwlock_rlock(&sh->key_auth_lock);
 
-    if ((token == NULL && sh->key_auth_len != 0)
-        || (token != NULL
-            && token->len == sh->token_len
-            && ngx_memcmp(token->data, &sh->data_start, token->len) == 0))
-    {
-        if (key_auth != NULL) {
-            p = ngx_pnalloc(pool, sh->key_auth_len);
+    /*
+     * The shared slot holds key_auth_len bytes of a key authorization
+     * whose first token_len bytes are its token; zero token_len means
+     * the value is stored without a token.  The arguments select the
+     * operation:
+     *
+     *   token, key_auth both NULL  probe for a token-bearing record
+     *                              with a non-empty value;
+     *   token NULL                 copy the value out if stored
+     *                              without a token;
+     *   token set                  match the token against the stored
+     *                              prefix, copy the value out if
+     *                              key_auth is set.
+     *
+     * Callers, for example: the HTTP-01 challenge listener (probe),
+     * the DNS-01 responder (read), the HTTP-01 responder (match+read).
+     */
 
-            if (p) {
-                key_auth->len = sh->key_auth_len;
-                ngx_memcpy(p, &sh->data_start, key_auth->len);
-                key_auth->data = p;
-                rc = NGX_OK;
+    if (token == NULL && key_auth == NULL) {
 
-            } else {
-                rc = NGX_ERROR;
-            }
-
-        } else {
+        if (sh->token_len != 0 && sh->key_auth_len != 0) {
             rc = NGX_OK;
         }
+
+        goto done;
     }
+
+    if (token == NULL) {
+
+        if (sh->token_len != 0 || sh->key_auth_len == 0) {
+            goto done;
+        }
+
+    } else {
+
+        if (sh->token_len == 0
+            || sh->token_len > sh->key_auth_len
+            || token->len != sh->token_len
+            || ngx_memcmp(token->data, &sh->data_start, token->len) != 0)
+        {
+            goto done;
+        }
+    }
+
+    rc = NGX_OK;
+
+    if (key_auth != NULL) {
+        p = ngx_pnalloc(pool, sh->key_auth_len);
+
+        if (p == NULL) {
+            rc = NGX_ERROR;
+            goto done;
+        }
+
+        key_auth->len = sh->key_auth_len;
+        ngx_memcpy(p, &sh->data_start, key_auth->len);
+        key_auth->data = p;
+    }
+
+done:
 
     ngx_rwlock_unlock(&sh->key_auth_lock);
 

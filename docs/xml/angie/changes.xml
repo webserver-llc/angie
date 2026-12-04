@@ -7,6 +7,18 @@
 
 <changes ver="1.13.0" date="">
 
+<change type="security">
+<para lang="ru">
+при использовании ACME-клиентов с проверками домена HTTP-01 и DNS-01
+скомпрометированный ACME-сервер мог приводить к падению рабочего
+процесса.
+</para>
+<para lang="en">
+when ACME clients with HTTP-01 and DNS-01 domain validation were used,
+a compromised ACME server might cause a worker process crash.
+</para>
+</change>
+
 <change type="bugfix">
 <para lang="ru">
 при проксировании по HTTP/3 обработка специально созданного

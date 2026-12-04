@@ -4740,6 +4740,14 @@ ngx_http_acme_create_dns_response(ngx_connection_t *c, size_t quest_size,
         return NULL;
     }
 
+    if (key_auth.len > 255) {
+        /* can't happen? */
+        ngx_log_error(NGX_LOG_ALERT, c->log, 0,
+                      "internal error: ACME key authorization is too "
+                      "long for a DNS TXT record");
+        return NULL;
+    }
+
     size = c->buffer->end - c->buffer->start + key_auth.len + 13;
 
     b = ngx_create_temp_buf(c->pool, size);

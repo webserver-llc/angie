@@ -7,6 +7,53 @@
 
 <changes ver="1.13.0" date="">
 
+<change type="bugfix">
+<para lang="ru">
+при проксировании по HTTP/3 заголовки ответа с некорректными именами или
+значениями, а также ответы без корректного ":status", не отклонялись и
+могли быть переданы клиенту; теперь такие ответы отклоняются с сообщением
+об ошибке, при указанном "proxy_next_upstream invalid_header" выполняется
+переход к следующему серверу.
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when proxying over HTTP/3, response headers with invalid names or values
+from a proxied server, as well as responses with a missing or invalid
+":status" header, were not rejected and could be passed to the client as
+is; now such responses are rejected with an error and failover to the next
+upstream is attempted if "proxy_next_upstream invalid_header" is specified.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+при проксировании по HTTP/3 рабочий процесс мог завершиться аварийно при
+разборе повреждённого кэш-файла.
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when proxying over HTTP/3, the worker process might crash while parsing
+corrupted cache file.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+при проксировании по HTTP/3 возможно переполнение буфера, если вычисление
+значения директивы "proxy_method" завершалось ошибкой, что могло привести к
+повреждению памяти рабочего процесса или его аварийному завершению.
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+a buffer overrun might occur when proxying over HTTP/3 if evaluation of the
+"proxy_method" directive value failed, potentially resulting in worker
+process memory corruption or crash.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
 <change type="security">
 <para lang="ru">
 при использовании ACME-клиентов с проверками домена HTTP-01 и DNS-01

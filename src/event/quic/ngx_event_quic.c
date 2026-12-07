@@ -1128,6 +1128,12 @@ ngx_quic_finalize_connection(ngx_connection_t *c, ngx_uint_t err,
 
     qc = ngx_quic_get_connection(c);
 
+    if (qc == NULL) {
+        ngx_log_error(NGX_LOG_ALERT, c->log, 0,
+                      "quic finalize connection is missing quic");
+        return;
+    }
+
     if (qc->closing) {
         return;
     }

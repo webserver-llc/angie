@@ -7387,7 +7387,7 @@ ngx_http_v3_proxy_process_status_line(ngx_http_request_t *r)
 
         c->data = &hc;
         c->log = r->connection->log;
-        c->pool = r->connection->pool;
+        c->pool = r->pool;
 
         if (ngx_http_v3_init_session(c) != NGX_OK) {
             return NGX_ERROR;

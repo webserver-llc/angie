@@ -6348,7 +6348,9 @@ ngx_http_v3_proxy_create_request(ngx_http_request_t *r)
 
     /* calculate lengths */
 
-    ngx_http_v3_proxy_encode_method(r, &v3c, NULL);
+    if (ngx_http_v3_proxy_encode_method(r, &v3c, NULL) != NGX_OK) {
+        return NGX_ERROR;
+    }
 
     v3c.n += ngx_http_v3_encode_field_ri(NULL, 0,
                                          NGX_HTTP_V3_HEADER_SCHEME_HTTPS);
@@ -7323,7 +7325,7 @@ ngx_http_v3_proxy_process_status_line(ngx_http_request_t *r)
 {
     u_char                       *p;
     ngx_buf_t                    *b;
-    ngx_int_t                     rc;
+    ngx_int_t                     rc, rv;
     ngx_connection_t             *c;
     ngx_http_upstream_t          *u;
     ngx_http_proxy_ctx_t         *ctx;
@@ -7416,11 +7418,10 @@ ngx_http_v3_proxy_process_status_line(ngx_http_request_t *r)
                                                    &st->field_rep.field.value);
         }
 
-        if (ngx_http_v3_proxy_process_header(r, &st->field_rep.field.name,
-                                             &st->field_rep.field.value)
-            != NGX_OK)
-        {
-            return NGX_ERROR;
+        rv = ngx_http_v3_proxy_process_header(r, &st->field_rep.field.name,
+                                              &st->field_rep.field.value);
+        if (rv != NGX_OK) {
+            return rv;
         }
 
         if (rc == NGX_DONE) {
@@ -7452,7 +7453,10 @@ static ngx_int_t
 ngx_http_v3_proxy_process_header(ngx_http_request_t *r, ngx_str_t *name,
     ngx_str_t *value)
 {
+    u_char                          ch;
     size_t                          len;
+    ngx_int_t                       rc;
+    ngx_uint_t                      i;
     ngx_table_elt_t                *h;
     ngx_http_upstream_t            *u;
     ngx_http_proxy_ctx_t           *ctx;
@@ -7469,14 +7473,43 @@ ngx_http_v3_proxy_process_header(ngx_http_request_t *r, ngx_str_t *name,
     len = name->len + value->len;
 
     if (len > ctx->v3_parse->header_limit) {
-        ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
-                      "client sent too large header");
-        return NGX_ERROR;
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                      "upstream sent too large header");
+        return NGX_HTTP_UPSTREAM_INVALID_HEADER;
     }
 
     ctx->v3_parse->header_limit -= len;
 
-    if (name->len && name->data[0] == ':') {
+    if (name->len == 0) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                      "upstream sent empty header name");
+        return NGX_HTTP_UPSTREAM_INVALID_HEADER;
+    }
+
+    for (i = (name->data[0] == ':'); i != name->len; i++) {
+        ch = name->data[i];
+
+        if (ch <= 0x20 || ch >= 0x7f || ch == ':'
+            || (ch >= 'A' && ch <= 'Z'))
+        {
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                          "upstream sent invalid header name: \"%V\"", name);
+            return NGX_HTTP_UPSTREAM_INVALID_HEADER;
+        }
+    }
+
+    for (i = 0; i != value->len; i++) {
+        ch = value->data[i];
+
+        if (ch == '\0' || ch == LF || ch == CR) {
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                          "upstream sent header \"%V\" with invalid value",
+                          name);
+            return NGX_HTTP_UPSTREAM_INVALID_HEADER;
+        }
+    }
+
+    if (name->data[0] == ':') {
         return ngx_http_v3_proxy_process_pseudo_header(r, name, value);
     }
 
@@ -7512,8 +7545,11 @@ ngx_http_v3_proxy_process_header(ngx_http_request_t *r, ngx_str_t *name,
     hh = ngx_hash_find(&umcf->headers_in_hash, h->hash,
                        h->lowcase_key, h->key.len);
 
-    if (hh && hh->handler(r, h, hh->offset) != NGX_OK) {
-        return NGX_ERROR;
+    if (hh) {
+        rc = hh->handler(r, h, hh->offset);
+        if (rc != NGX_OK) {
+            return rc;
+        }
     }
 
     ngx_log_debug2(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
@@ -7527,7 +7563,6 @@ static ngx_int_t
 ngx_http_v3_proxy_headers_done(ngx_http_request_t *r)
 {
     ngx_table_elt_t         *h;
-    ngx_connection_t        *c;
     ngx_http_proxy_ctx_t    *ctx;
     ngx_http_upstream_t     *u;
 
@@ -7537,7 +7572,12 @@ ngx_http_v3_proxy_headers_done(ngx_http_request_t *r)
      */
 
     u = r->upstream;
-    c = u->peer.connection;
+
+    if (u->headers_in.status_n == 0) {
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                      "upstream sent no \":status\" header");
+        return NGX_HTTP_UPSTREAM_INVALID_HEADER;
+    }
 
     /*
      * if no "Server" and "Date" in header line,
@@ -7583,9 +7623,9 @@ ngx_http_v3_proxy_headers_done(ngx_http_request_t *r)
                                       u->headers_in.content_length->value.len);
 
         if (u->headers_in.content_length_n == NGX_ERROR) {
-            ngx_log_error(NGX_LOG_INFO, c->log, 0,
-                          "client sent invalid \"Content-Length\" header");
-            return NGX_ERROR;
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                          "upstream sent invalid \"Content-Length\" header");
+            return NGX_HTTP_UPSTREAM_INVALID_HEADER;
         }
 
     } else {
@@ -7638,21 +7678,21 @@ ngx_http_v3_proxy_process_pseudo_header(ngx_http_request_t *r, ngx_str_t *name,
             && !r->cached
 #endif
         ) {
-            ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
                           "upstream sent duplicate \":status\" header");
-            return NGX_ERROR;
+            return NGX_HTTP_UPSTREAM_INVALID_HEADER;
         }
 
         if (value->len == 0) {
-            ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
                           "upstream sent empty \":status\" header");
-            return NGX_ERROR;
+            return NGX_HTTP_UPSTREAM_INVALID_HEADER;
         }
 
-        if (value->len < 3) {
-            ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
-                          "upstream sent too short \":status\" header");
-            return NGX_ERROR;
+        if (value->len != 3) {
+            ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                          "upstream sent invalid \":status\" header");
+            return NGX_HTTP_UPSTREAM_INVALID_HEADER;
         }
 
         status = ngx_atoi(value->data, 3);
@@ -7660,7 +7700,7 @@ ngx_http_v3_proxy_process_pseudo_header(ngx_http_request_t *r, ngx_str_t *name,
         if (status == NGX_ERROR) {
             ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
                           "upstream sent invalid status \"%V\"", value);
-            return NGX_ERROR;
+            return NGX_HTTP_UPSTREAM_INVALID_HEADER;
         }
 
         if (u->state && u->state->status == 0) {
@@ -7681,10 +7721,10 @@ ngx_http_v3_proxy_process_pseudo_header(ngx_http_request_t *r, ngx_str_t *name,
         return NGX_OK;
     }
 
-    ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+    ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
                   "upstream sent unexpected pseudo-header \"%V\"", name);
 
-    return NGX_ERROR;
+    return NGX_HTTP_UPSTREAM_INVALID_HEADER;
 }
 
 

@@ -973,6 +973,8 @@ ngx_quic_stream_recv(ngx_connection_t *c, u_char *buf, size_t size)
         || qs->recv_state == NGX_QUIC_STREAM_RECV_RESET_READ)
     {
         qs->recv_state = NGX_QUIC_STREAM_RECV_RESET_READ;
+        rev->ready = 0;
+        rev->error = 1;
         ngx_log_debug1(NGX_LOG_DEBUG_EVENT, c->log, 0,
                        "quic stream id:0x%xL bad recv state", qs->id);
         return NGX_ERROR;
@@ -987,6 +989,8 @@ ngx_quic_stream_recv(ngx_connection_t *c, u_char *buf, size_t size)
 
     in = ngx_quic_read_buffer(pc, &qs->recv, size);
     if (in == NGX_CHAIN_ERROR) {
+        rev->ready = 0;
+        rev->error = 1;
         return NGX_ERROR;
     }
 
@@ -1023,6 +1027,8 @@ ngx_quic_stream_recv(ngx_connection_t *c, u_char *buf, size_t size)
                    "quic stream id:0x%xL recv len:%z", qs->id, len);
 
     if (ngx_quic_update_flow(qs, qs->recv_offset + len) != NGX_OK) {
+        rev->ready = 0;
+        rev->error = 1;
         return NGX_ERROR;
     }
 
@@ -1136,6 +1142,8 @@ ngx_quic_stream_recv_chain(ngx_connection_t *c, ngx_chain_t *in, off_t limit)
         || qs->recv_state == NGX_QUIC_STREAM_RECV_RESET_READ)
     {
         qs->recv_state = NGX_QUIC_STREAM_RECV_RESET_READ;
+        rev->ready = 0;
+        rev->error = 1;
         ngx_log_debug1(NGX_LOG_DEBUG_EVENT, c->log, 0,
                        "quic stream id:0x%xL bad recv state", qs->id);
         return NGX_ERROR;
@@ -1155,6 +1163,8 @@ ngx_quic_stream_recv_chain(ngx_connection_t *c, ngx_chain_t *in, off_t limit)
 
     out = ngx_quic_read_buffer(pc, &qs->recv, len);
     if (out == NGX_CHAIN_ERROR) {
+        rev->ready = 0;
+        rev->error = 1;
         return NGX_ERROR;
     }
 
@@ -1192,6 +1202,8 @@ ngx_quic_stream_recv_chain(ngx_connection_t *c, ngx_chain_t *in, off_t limit)
                    "quic stream id:0x%xL recv chain len:%z", qs->id, len);
 
     if (ngx_quic_update_flow(qs, qs->recv_offset + len) != NGX_OK) {
+        rev->ready = 0;
+        rev->error = 1;
         return NGX_ERROR;
     }
 

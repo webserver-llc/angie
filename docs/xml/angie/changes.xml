@@ -9,6 +9,21 @@
 
 <change type="bugfix">
 <para lang="ru">
+при проксировании по HTTP/3 в режиме без буферизации ошибка чтения
+из QUIC-потока могла привести к бесконечному циклу и полной загрузке
+процессора рабочим процессом.
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when proxying over HTTP/3 in non-buffered mode, a read error on a QUIC
+stream might result in an infinite loop and full CPU usage of a worker
+process.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 при проксировании по HTTP/3 заголовки ответа с некорректными именами или
 значениями, а также ответы без корректного ":status", не отклонялись и
 могли быть переданы клиенту; теперь такие ответы отклоняются с сообщением

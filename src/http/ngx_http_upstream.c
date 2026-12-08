@@ -4505,6 +4505,16 @@ ngx_http_upstream_process_non_buffered_request(ngx_http_request_t *r,
                 break;
             }
 
+            if (n == NGX_ERROR) {
+                upstream->read->ready = 0;
+                upstream->read->error = 1;
+            }
+
+            if (n == 0) {
+                upstream->read->ready = 0;
+                upstream->read->eof = 1;
+            }
+
             if (n > 0) {
                 u->state->bytes_received += n;
                 u->state->response_length += n;

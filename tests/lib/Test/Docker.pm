@@ -11,6 +11,7 @@ use strict;
 
 use File::Basename;
 use IO::Socket::INET;
+use POSIX qw/_exit/;
 use Test::More;
 
 sub new {
@@ -161,6 +162,11 @@ sub _test_network {
 	my $container_engine = $self->{container_engine};
 
 	foreach my $network (@{ $self->{networks} }) {
+		# a crashed run may have left a network and its containers
+		# behind, in which case the creation below would fail
+		$self->_remove_network_containers($network, 1);
+		$self->_remove_network($network, 1);
+
 		my $cmd = "$container_engine network create $network";
 		note("create $container_engine network:\n$cmd");
 
@@ -185,66 +191,145 @@ sub start_containers {
 	my @networks = @{ $self->{networks} };
 	my $id = join('-', @networks);
 
-	for my $idx (1 .. $count) {
-		my $container = "whoami-$id-$idx";
+	my $jobs = $ENV{TEST_ANGIE_DOCKER_JOBS} // 4;
+	die 'invalid TEST_ANGIE_DOCKER_JOBS'
+		unless $jobs =~ /^\d+$/ && $jobs > 0;
 
-		# With Podman, containers need to be in bridge mode in order to be
-		# subsequently connected to various networks.
-		my $cmd = "$container_engine create $labels --name $container"
-			. " --network bridge $registry/traefik/whoami";
-		note("create $container_engine container $container ($idx of $count)");
+	my @containers;
+	for (my $first = 1; $first <= $count; $first += $jobs) {
+		my $last = $first + $jobs - 1;
+		$last = $count if $last > $count;
 
-		system($cmd . ' 1>/dev/null') == 0
-			or die "cannot create $container_engine container $container";
+		my @pids;
+		for my $idx ($first .. $last) {
+			my $container = "whoami-$id-$idx";
 
-		foreach my $network (@networks) {
-			$cmd = "$container_engine network connect $network $container";
-			note("connect $container_engine container $container to $network");
+			push @containers, $container;
 
-			system($cmd . ' 1>/dev/null') == 0
-				or die "cannot connect $container_engine container $container"
-					. " to $network";
+			# With Podman, containers need to be in bridge mode in order
+			# to be subsequently connected to various networks.
+
+			my $create_cmd = "$container_engine create $labels"
+				. " --name $container --network bridge"
+				. " $registry/traefik/whoami";
+
+			note("create $container_engine container $container"
+				. " ($idx of $count)");
+
+			my $pid = fork();
+			die "Unable to fork(): $!\n" unless defined $pid;
+
+			if ($pid == 0) {
+				system($create_cmd . ' 1>/dev/null') == 0
+					or _exit(1);
+
+				foreach my $network (@networks) {
+					my $connect_cmd = "$container_engine network connect"
+						. " $network $container";
+
+					system($connect_cmd . ' 1>/dev/null') == 0
+						or _exit(1);
+				}
+
+				_exit(0);
+			}
+
+			push @pids, [$pid, $container];
 		}
 
-		$cmd = "$container_engine start $container";
-		note("start $container_engine container $container");
-
-		system($cmd . ' 1>/dev/null') == 0
-			or die "cannot start $container_engine container $container";
+		my @failed;
+		foreach my $job (@pids) {
+			waitpid($job->[0], 0);
+			push @failed, $job->[1] if $? != 0;
+		}
+		die "cannot create or connect $container_engine container @failed"
+			if @failed;
 	}
+
+	my $start_cmd = "$container_engine start " . join(' ', @containers);
+	note("start $container_engine containers:\n$start_cmd");
+
+	system($start_cmd . ' 1>/dev/null') == 0
+		or die "cannot start $container_engine containers";
 }
 
 sub stop_containers {
 	my ($self) = @_;
 
+	my @networks = @{ $self->{networks} };
+
+	foreach my $network (@networks) {
+		$self->_remove_network_containers($network);
+	}
+
+	# remove stale containers not connected to any network
+	my $id = join('-', @networks);
 	my $container_engine = $self->{container_engine};
+	my $list_containers_cmd = $container_engine
+		. " ps -a -q --filter 'name=whoami-$id-'";
 
-	foreach my $network (@{ $self->{networks} }) {
-		my $list_containers_cmd = $container_engine
-			. " ps -a -q --filter 'network=$network'";
+	if (`$list_containers_cmd` ne '') {
+		system("$container_engine unpause \$($list_containers_cmd)"
+			. ' >/dev/null 2>&1');
 
-		if (`$list_containers_cmd` eq '') {
-			return;
-		}
-
-		my $cmd = "$container_engine stop \$($list_containers_cmd)";
-		note("stop $container_engine containers:\n$cmd");
-
-		if (system($cmd . ' 1>/dev/null') != 0) {
-			note("cannot stop containers, will try to force stop them");
-			$cmd = "$container_engine kill \$($list_containers_cmd)";
-			note("force stop $container_engine containers:\n$cmd");
-
-			system($cmd . ' 1>/dev/null') == 0
-				or diag("cannot stop $container_engine containers,"
-					. 'will try to remove them');
-		}
-
-		$cmd = "$container_engine rm -f \$($list_containers_cmd)";
+		my $cmd = "$container_engine rm -f \$($list_containers_cmd)";
 		note("remove $container_engine containers:\n$cmd");
 
-		system($cmd . ' 1>/dev/null') == 0
-			or die "cannot remove $container_engine containers";
+		if (system($cmd . ' 1>/dev/null') != 0) {
+			return if `$list_containers_cmd` eq '';
+			diag("cannot remove $container_engine containers");
+		}
+	}
+}
+
+sub _remove_network {
+	my ($self, $network, $ignore_errors) = @_;
+
+	my $container_engine = $self->{container_engine};
+
+	return if `$container_engine network ls -q -f 'name=$network'` eq '';
+
+	my $cmd = "$container_engine network rm $network";
+	note("remove $container_engine network:\n$cmd");
+
+	my $error = `$cmd 2>&1 1>/dev/null`;
+	my $exit_code = $?;
+	if (($exit_code >> 8) != 0) {
+		my $msg = "cannot remove $container_engine network $network: $error";
+		$ignore_errors ? diag($msg) : die($msg);
+	}
+}
+
+sub _remove_network_containers {
+	my ($self, $network, $ignore_errors) = @_;
+
+	my $container_engine = $self->{container_engine};
+
+	my $list_containers_cmd = $container_engine
+		. " ps -a -q --filter 'network=$network'";
+
+	return if `$list_containers_cmd` eq '';
+
+	# a container left frozen by a "pause" would never respond to any
+	# signal, so containers are unpaused first; the command is expected
+	# to fail for normally running containers, the result is ignored
+
+	system("$container_engine unpause \$($list_containers_cmd)"
+		. ' >/dev/null 2>&1');
+
+	# "rm -f" kills and removes containers in one operation; this avoids
+	# both the long default "stop" timeout and separate
+	# "stop"/"kill"/"rm" passes
+
+	my $cmd = "$container_engine rm -f \$($list_containers_cmd)";
+	note("remove $container_engine containers:\n$cmd");
+
+	my $error = `$cmd 2>&1 1>/dev/null`;
+	my $exit_code = $?;
+	if (($exit_code >> 8) != 0) {
+		return if `$list_containers_cmd` eq '';
+		my $msg = "cannot remove $container_engine containers: $error";
+		$ignore_errors ? diag($msg) : die($msg);
 	}
 }
 
@@ -303,13 +388,8 @@ sub DESTROY {
 
 	$self->stop_containers();
 
-	my $container_engine = $self->{container_engine};
 	foreach my $network (@{ $self->{networks} }) {
-		my $cmd = "$container_engine network rm $network";
-		note("remove $container_engine network:\n$cmd");
-
-		system("$cmd 1>/dev/null") == 0
-			or diag("cannot remove $container_engine network $network!");
+		$self->_remove_network($network, 1);
 	}
 }
 

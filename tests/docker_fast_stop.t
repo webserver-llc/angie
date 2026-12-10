@@ -9,16 +9,17 @@
 use warnings;
 use strict;
 
+use Test::Deep qw/cmp_deeply/;
 use Test::More;
 
 BEGIN { use FindBin; chdir($FindBin::Bin); }
 
 use lib 'lib';
 use Test::Nginx;
-use Test::Utils qw/get_json/;
+use Test::Utils qw/get_json wait_for/;
 
 ###############################################################################
-#
+
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
@@ -29,7 +30,6 @@ $t->skip_errors_check('alert',
 	'cannot find Docker peer "" in http upstream "u"');
 
 $t->write_file_expand('nginx.conf', <<"EOF");
-
 
 %%TEST_GLOBALS%%
 
@@ -59,6 +59,8 @@ http {
 
     server {
         listen %%PORT_8081%%;
+
+        access_log %%TESTDIR%%/docker.log;
 
         default_type application/json;
 
@@ -97,19 +99,29 @@ $t->write_file('events.json',
 	. "\n"
 );
 
-$t->run()->plan(2);
+$t->run()->plan(3);
 
 ###############################################################################
 
-# Wait for Docker module startup sequence to complete (conservative 2s)
-select undef, undef, undef, 2.0;
+# Wait for the Docker module startup sequence to complete: once the mock
+# server has served the /events request (the access log line is written
+# when the whole body is delivered), the canned events have been received
+# by the module.
+wait_for(
+	sub {
+		-e $t->testdir() . '/docker.log'
+			&& $t->find_in_file('docker.log', qr{GET /v[0-9.]+/events});
+	}, 'mock Docker API served /events'
+);
+
+# give the worker a moment to finish processing the events
+select undef, undef, undef, 0.2;
 
 is($t->find_in_file('error.log', qr/exited on signal/), 0,
 	'worker process survived the "start" and "die" event sequence');
 
 my $peers = get_json('/api/status/http/upstreams/u/peers');
-
-is(scalar(keys %{$peers // {}}), 0,
+cmp_deeply($peers, {},
 	'no stale peers remain in upstream u after "start" and "die"');
 
 ###############################################################################

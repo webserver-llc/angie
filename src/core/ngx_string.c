@@ -2330,7 +2330,11 @@ void
 ngx_explicit_memzero(void *buf, size_t n)
 {
     ngx_memzero(buf, n);
+#if defined(__GNUC__)
+    __asm__ volatile("" : : "r"(buf) : "memory");
+#else
     ngx_memory_barrier();
+#endif
 }
 
 

@@ -9,6 +9,23 @@
 
 <change type="bugfix">
 <para lang="ru">
+при использовании SSL/TLS клиент, не читавший ответ и не закрывавший
+соединение, мог препятствовать закрытию простаивающих соединений при
+нехватке свободных соединений рабочего процесса; новые подключения
+переставали приниматься.
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when using SSL/TLS, a client that did not read the response and did not
+close the connection could prevent idle connections from being closed
+when free worker connections were running out; new connections could
+no longer be accepted.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 при проксировании по HTTP/3 обработка специально созданного
 Retry-пакета от проксируемого сервера могла приводить к повреждению
 памяти рабочего процесса или его падению;

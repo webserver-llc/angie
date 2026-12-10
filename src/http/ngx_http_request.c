@@ -4306,6 +4306,11 @@ ngx_http_close_connection(ngx_connection_t *c)
 #if (NGX_HTTP_SSL)
 
     if (c->ssl) {
+        if (c->close) {
+            c->ssl->no_send_shutdown = 1;
+            c->ssl->no_wait_shutdown = 1;
+        }
+
         if (ngx_ssl_shutdown(c) == NGX_AGAIN) {
             c->ssl->handler = ngx_http_close_connection;
             return;

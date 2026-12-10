@@ -4425,7 +4425,7 @@ ngx_ssl_shutdown_handler(ngx_event_t *ev)
     c = ev->data;
     handler = c->ssl->handler;
 
-    if (ev->timedout) {
+    if (ev->timedout || c->close) {
         c->timedout = 1;
     }
 

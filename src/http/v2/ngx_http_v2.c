@@ -711,7 +711,7 @@ ngx_http_v2_lingering_close(ngx_connection_t *c)
     clcf = ngx_http_get_module_loc_conf(h2c->http_connection->conf_ctx,
                                         ngx_http_core_module);
 
-    if (clcf->lingering_close == NGX_HTTP_LINGERING_OFF) {
+    if (c->close || clcf->lingering_close == NGX_HTTP_LINGERING_OFF) {
         ngx_http_close_connection(c);
         return;
     }

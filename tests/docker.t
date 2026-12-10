@@ -17,7 +17,7 @@ BEGIN { use FindBin; chdir($FindBin::Bin); }
 use lib 'lib';
 use Test::Docker;
 use Test::Nginx;
-use Test::Utils qw/get_json/;
+use Test::Utils qw/get_json wait_until/;
 
 ###############################################################################
 
@@ -282,7 +282,7 @@ sub check_peers_created {
 
 	my ($ok, $stack, $got);
 
-	for (0 .. 120) {
+	wait_until {
 		my $api_status = get_json('/api/status/');
 
 		foreach my $type (qw(http stream)) {
@@ -295,11 +295,8 @@ sub check_peers_created {
 		}
 
 		($ok, $stack) = cmp_details($got, $expected);
-
-		last if $ok;
-
-		select undef, undef, undef, 0.5;
-	}
+		$ok;
+	};
 
 	unless ($ok) {
 		diag(deep_diag($stack));
@@ -312,9 +309,17 @@ sub check_peers_created {
 sub check_peers {
 	my ($container_engine, $expected, $state_expected) = @_;
 
+	while (my ($type, $upstreams) = each %{ $expected }) {
+		while (my ($upstream_name, $upstream) = each %{ $upstreams }) {
+			while (my ($peer_addr, $peer) = each %{ $upstream }) {
+				$peer->{val}{state} = $state_expected;
+			}
+		}
+	}
+
 	my ($ok, $stack, $got);
 
-	for (0 .. 120) {
+	wait_until {
 		my $api_status = get_json('/api/status/');
 
 		foreach my $type (qw(http stream)) {
@@ -326,20 +331,9 @@ sub check_peers {
 			}
 		}
 
-		while (my ($type, $upstreams) = each %{ $expected }) {
-			while (my ($upstream_name, $upstream) = each %{ $upstreams }) {
-				while (my ($peer_addr, $peer) = each %{ $upstream }) {
-					$peer->{val}{state} = $state_expected;
-				}
-			}
-		}
-
 		($ok, $stack) = cmp_details($got, $expected);
-
-		last if $ok;
-
-		select undef, undef, undef, 0.5;
-	}
+		$ok;
+	};
 
 	unless ($ok) {
 		diag(deep_diag($stack));

@@ -15,7 +15,8 @@ BEGIN {
 		patch_json annotate getconn hash_like stream_daemon
 		socket_read trim log2i log2o log2c
 		$TIME_RE $NUM_RE $POSITIVE_NUM is_positive_num get_caller
-		wait_for get_primary_user_group deep_merge read_http_header /;
+		wait_for wait_until get_primary_user_group deep_merge read_http_header
+	/;
 
 	our %EXPORT_TAGS = (
 		json => [
@@ -29,6 +30,7 @@ BEGIN {
 use IO::Select;
 use IO::Socket qw/ SHUT_WR TCP_MAXSEG TCP_NODELAY IPPROTO_TCP /;
 use List::Util qw/ sum0 /;
+use Time::HiRes qw/ time /;
 use Test::More;
 use Test::Deep qw/ re code eq_deeply cmp_deeply /;
 
@@ -341,6 +343,34 @@ sub get_caller {
 	}
 
 	return @stack ? join(" > ", reverse @stack) : 'unknown';
+}
+
+# silently polls the condition with a growing interval capped at the
+# specified maximum, so fast state changes are detected early while
+# slow ones do not spend the budget on frequent requests
+sub wait_until (&%) {
+	my ($condition, %extra) = @_;
+
+	my $timeout = $extra{timeout}      // 60;
+	my $beat    = $extra{beat}         // 0.05;
+	my $max     = $extra{max_interval} // 0.5;
+
+	my $deadline = time() + $timeout;
+	for (;;) {
+		return 1 if $condition->();
+
+		my $left = $deadline - time();
+		last if $left <= 0;
+
+		$beat = $max  if $beat > $max;
+		$beat = $left if $beat > $left;
+
+		select undef, undef, undef, $beat;
+
+		$beat *= 2;
+	}
+
+	return 0;
 }
 
 sub wait_for {

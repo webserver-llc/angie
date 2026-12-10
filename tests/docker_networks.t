@@ -16,7 +16,7 @@ BEGIN { use FindBin; chdir($FindBin::Bin); }
 use lib 'lib';
 use Test::Docker;
 use Test::Nginx;
-use Test::Utils qw/get_json/;
+use Test::Utils qw/get_json wait_until/;
 
 ###############################################################################
 
@@ -174,17 +174,15 @@ sub check_peers {
 		my @ips = @{$networks{$network}};
 
 		my $url = "/api/status/http/upstreams/$network/peers";
-		my $peers = get_json($url);
+		my $peers;
 
 		for my $ip (@ips) {
 			my $peer = "$ip:8080";
 
-			for (1 .. 120) {
-				last if exists $peers->{$peer};
-
+			wait_until {
 				$peers = get_json($url);
-				select undef, undef, undef, 0.5;
-			}
+				exists $peers->{$peer};
+			};
 
 			is($peers->{$peer}{server}, $peer,
 				"$container_engine peer '$peer' created in network $network");

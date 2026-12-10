@@ -343,12 +343,10 @@ sub pause_containers {
 			. "\$($container_engine ps -a -q --filter 'network=$network')";
 		note("$container_engine $cmd:\n$pause_cmd");
 
-		my $pause_cmd_res = system($pause_cmd . ' 1>/dev/null');
-
-		note(`$container_engine ps -a`);
-
-		die "cannot $cmd $container_engine containers"
-			unless $pause_cmd_res == 0;
+		if (system($pause_cmd . ' 1>/dev/null') != 0) {
+			note(`$container_engine ps -a`);
+			die "cannot $cmd $container_engine containers";
+		}
 	}
 }
 

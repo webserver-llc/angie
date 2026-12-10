@@ -9,6 +9,21 @@
 
 <change type="security">
 <para lang="ru">
+при использовании директивы "mqtt_preread" модуля "stream" обработка
+специально созданного MQTT CONNECT-пакета от клиента могла приводить
+к падению рабочего процесса.<br/>
+Спасибо Андрею Кувшинову за сообщение об уязвимости.
+</para>
+<para lang="en">
+when the "mqtt_preread" directive in the "stream" module was used,
+processing of a specially crafted MQTT CONNECT packet from a client
+might lead to a worker process crash.<br/>
+Thanks to Andrey Kuvshinov for the vulnerability report.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
 HTTP/3-клиент мог вызывать избыточное использование ресурсов сервера;
 проблема существовала начиная с версии 1.4.0;
 Спасибо Андрею Кувшинову за сообщение об уязвимости.

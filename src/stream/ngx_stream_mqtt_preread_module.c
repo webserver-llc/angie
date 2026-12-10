@@ -150,6 +150,15 @@ ngx_stream_mqtt_preread_handler(ngx_stream_session_t *s)
         return NGX_AGAIN;
     }
 
+    /* minimal CONNECT header: proto name + version + flags + keepalive */
+    if (len < 10) {
+        ngx_log_debug0(NGX_LOG_DEBUG_STREAM, c->log, 0,
+                       "mqtt preread: packet too short");
+        return NGX_DECLINED;
+    }
+
+    last = p + len;
+
     /* CONNECT variable header parsing */
 
     p = ngx_stream_mqtt_preread_next_str(&protocol, p, last);
@@ -163,7 +172,7 @@ ngx_stream_mqtt_preread_handler(ngx_stream_session_t *s)
 
     /*
      * here we have at least 4 bytes left, due to check for
-     * "minimal MQTT CONNECT packet length" above
+     * "minimal CONNECT header" above
      */
 
     version = (ngx_uint_t) *p++;
@@ -283,11 +292,15 @@ ngx_stream_mqtt_preread_next_varbyte(size_t *value, u_char *pos,
 
     *value = 0;
 
+    if (pos >= end) {
+        return NULL;
+    }
+
     if (end - pos > 4) {
         end = pos + 4;
     }
 
-    for (shift = 0; pos != end; shift += 7) {
+    for (shift = 0; pos < end; shift += 7) {
         octet = *pos++;
 
         *value += (octet & 0x7f) << shift;

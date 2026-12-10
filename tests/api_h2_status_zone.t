@@ -68,7 +68,7 @@ http {
         status_zone $uri zone=uri;
 
         location / {
-            status_zone $uri zone=uri:15;
+            status_zone $uri zone=uri:17;
             return 200;
         }
     }
@@ -76,10 +76,10 @@ http {
     server {
         listen 127.0.0.1:8083;
 
-        status_zone $uri zone=uri:15;
+        status_zone $uri zone=uri:17;
 
         location / {
-            status_zone $uri zone=uri:15;
+            status_zone $uri zone=uri:17;
             return 200;
         }
     }
@@ -569,6 +569,12 @@ sub test_host_zone {
 }
 
 sub test_uri_zone {
+	my $uri = '/' . ('a' x 254);
+	for my $i (1 .. 3) {
+		get($uri, 8081);
+		$uri .= 'a';
+	}
+
 	for my $i (1 .. 5) {
 		for my $j (1 .. 3) {
 			get("/$i.$j", 8080 + $j);
@@ -581,19 +587,12 @@ sub test_uri_zone {
 		}
 	}
 
-	my $uri = '/' . ('a' x 254);
-
-	for my $i (1 .. 3) {
-		get($uri, 8081);
-		$uri .= 'a';
-	}
-
 	my $got = get_json('/status/http/');
 
 	check_status_zone('server', 'uri', $got,
-		{requests => {total => 17}, ssl => undef});
+		{requests => {total => 15}, ssl => undef});
 	check_status_zone('location', 'uri', $got,
-		{requests => {total => 17}});
+		{requests => {total => 15}});
 
 	for my $i (1 .. 5) {
 		for my $j (1 .. 3) {
@@ -605,6 +604,17 @@ sub test_uri_zone {
 			check_no_status_zone('all', "/$i.$j.f", $got);
 		}
 	}
+
+	for my $i (0 .. 1) {
+		check_status_zone('server', '/' . ('a' x (254 + $i)), $got,
+			{requests => {total => 1}, ssl => undef});
+		check_status_zone('location', '/' . ('a' x (254 + $i)), $got,
+			{requests => {total => 1}});
+	}
+
+	# no node is created for a key that exceeds 256 characters; such a
+	# request is not accounted in a variable zone at all
+	check_no_status_zone('all', '/' . ('a' x 256), $got);
 }
 
 sub test_locations_zone {

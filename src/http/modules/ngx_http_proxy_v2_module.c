@@ -93,6 +93,7 @@ typedef struct {
     unsigned                       status:1;
     unsigned                       rst:1;
     unsigned                       goaway:1;
+    unsigned                       goaway_retry:1;
 } ngx_http_proxy_v2_ctx_t;
 
 
@@ -1085,28 +1086,29 @@ ngx_http_proxy_v2_body_output_filter(void *data, ngx_chain_t *in)
 
         ctx->header_sent = 1;
 
-        if (ctx->id != 1) {
-            /*
-             * keepalive connection: skip connection preface,
-             * update stream identifiers
-             */
+        b = ctx->in->buf;
 
-            b = ctx->in->buf;
+        if (ctx->id != 1) {
+            /* keepalive connection: skip connection preface */
+
             b->pos += sizeof(ngx_http_proxy_v2_connection_start) - 1;
 
             p = b->pos;
 
-            while (p < b->last) {
-                f = (ngx_http_proxy_v2_frame_t *) p;
-                p += sizeof(ngx_http_proxy_v2_frame_t);
+        } else {
+            p = b->pos + sizeof(ngx_http_proxy_v2_connection_start) - 1;
+        }
 
-                f->stream_id_0 = (u_char) ((ctx->id >> 24) & 0xff);
-                f->stream_id_1 = (u_char) ((ctx->id >> 16) & 0xff);
-                f->stream_id_2 = (u_char) ((ctx->id >> 8) & 0xff);
-                f->stream_id_3 = (u_char) (ctx->id & 0xff);
+        while (p < b->last) {
+            f = (ngx_http_proxy_v2_frame_t *) p;
+            p += sizeof(ngx_http_proxy_v2_frame_t);
 
-                p += (f->length_0 << 16) + (f->length_1 << 8) + f->length_2;
-            }
+            f->stream_id_0 = (u_char) ((ctx->id >> 24) & 0xff);
+            f->stream_id_1 = (u_char) ((ctx->id >> 16) & 0xff);
+            f->stream_id_2 = (u_char) ((ctx->id >> 8) & 0xff);
+            f->stream_id_3 = (u_char) (ctx->id & 0xff);
+
+            p += (f->length_0 << 16) + (f->length_1 << 8) + f->length_2;
         }
 
         if (ctx->in->buf->last_buf) {
@@ -1523,6 +1525,10 @@ ngx_http_proxy_v2_process_header(ngx_http_request_t *r)
                 return NGX_AGAIN;
             }
 
+            if (rc == NGX_HTTP_UPSTREAM_RECONNECT) {
+                return NGX_HTTP_UPSTREAM_RECONNECT;
+            }
+
             if (rc == NGX_ERROR) {
                 return NGX_HTTP_UPSTREAM_INVALID_HEADER;
             }
@@ -1659,6 +1665,12 @@ ngx_http_proxy_v2_process_header(ngx_http_request_t *r)
 
                 ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
                                "http proxy header done");
+
+                if (!ctx->status) {
+                    ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                                  "upstream sent no :status header");
+                    return NGX_HTTP_UPSTREAM_INVALID_HEADER;
+                }
 
                 if (u->headers_in.status_n == NGX_HTTP_EARLY_HINTS) {
                     if (ctx->end_stream) {
@@ -2008,7 +2020,32 @@ ngx_http_proxy_v2_process_control_frame(ngx_http_request_t *r,
 
         if (ctx->stream_id < ctx->id) {
 
-            /* TODO: we can retry non-idempotent requests */
+            /*
+             * The reused keepalive connection had already received a
+             * GOAWAY, so the request wasn't processed.  Retry it over
+             * a new connection instead of failing (the connection is
+             * closed and the same peer is reconnected).
+             *
+             * Do not retry if the request body is sent unbuffered: it may
+             * have been partially consumed from the client already and
+             * cannot be reproduced (see ngx_http_upstream_next() and
+             * ngx_http_upstream_test_next()).
+             */
+
+            if (u->peer.cached && !ctx->goaway_retry && !ctx->status
+                && !(u->request_sent && r->request_body_no_buffering))
+            {
+
+                ngx_log_error(NGX_LOG_INFO, r->connection->log, 0,
+                              "upstream sent goaway with error %ui, "
+                              "retrying on a new connection", ctx->error);
+
+                ctx->goaway_retry = 1;
+
+                u->state->status = NGX_HTTP_BAD_GATEWAY;
+
+                return NGX_HTTP_UPSTREAM_RECONNECT;
+            }
 
             ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
                           "upstream sent goaway with error %ui",

@@ -9,6 +9,21 @@
 
 <change type="bugfix">
 <para lang="ru">
+HTTP/2-прокси мог повторно использовать соединение с проксируемым сервером
+после получения от него фрейма GOAWAY, в результате чего запрос завершался
+ошибкой 502; теперь такое соединение не используется повторно, а запрос
+повторно выполняется на новом соединении
+</para>
+<para lang="en">
+HTTP/2 proxy could reuse a cached upstream connection after receiving
+a GOAWAY frame from the proxied server, resulting in requests failing
+with a 502 error; now such a connection is not reused and the request is
+retried over a new connection.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 при проксировании по HTTP/3 в режиме без буферизации ошибка чтения
 из QUIC-потока могла привести к бесконечному циклу и полной загрузке
 процессора рабочим процессом.

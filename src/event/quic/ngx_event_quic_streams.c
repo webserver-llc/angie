@@ -608,8 +608,6 @@ ngx_quic_init_streams(ngx_connection_t *c)
         return NGX_OK;
     }
 
-    ngx_reusable_connection(c, 0);
-
     rc = ngx_ssl_ocsp_validate(c);
 
     if (rc == NGX_ERROR) {
@@ -661,12 +659,14 @@ ngx_quic_do_init_streams(ngx_connection_t *c)
 
     qc->streams.initialized = 1;
 
-    if (!qc->closing && qc->close.timer_set) {
-        ngx_del_timer(&qc->close);
-    }
+    if (!qc->closing) {
+        if (ngx_quic_can_shutdown(c) == NGX_OK) {
+            ngx_reusable_connection(c, !qc->client);
+        }
 
-    if (!qc->closing && !c->reusable && ngx_quic_can_shutdown(c) == NGX_OK) {
-        ngx_reusable_connection(c, !qc->client);
+        if (qc->close.timer_set) {
+            ngx_del_timer(&qc->close);
+        }
     }
 
     return NGX_OK;

@@ -138,17 +138,19 @@ Thanks to Andrey Kuvshinov for the vulnerability report.
 
 <change type="security">
 <para lang="ru">
-при использовании HTTP/3 с валидацией клиентских сертификатов по OCSP,
-в условиях нехватки свободных соединений (директива "worker_connections"),
-QUIC-соединение могло быть ошибочно закрыто, что приводило к повреждению
-памяти рабочего процесса и/или к его падению.
+при использовании HTTP/3 с OCSP (stapling или валидация клиентских
+сертификатов) в условиях нехватки свободных соединений (директива
+"worker_connections") QUIC-соединение могло быть ошибочно закрыто во время
+выполнения рукопожатия SSL, что приводило к повреждению памяти рабочего
+процесса и/или к его падению (CVE-2026-141135).
 Спасибо Андрею Кувшинову за сообщение об уязвимости.
 </para>
 <para lang="en">
-when HTTP/3 was used with OCSP validation of client certificates
-and there were not enough free connections (the "worker_connections"
-directive), a QUIC connection might be mistakenly closed, leading to
-worker process memory corruption and/or crash.
+when HTTP/3 was used with OCSP (stapling or validation of client
+certificates) and there were not enough free connections (the
+"worker_connections" directive), a QUIC connection might be mistakenly
+closed during an SSL handshake, resulting in worker process memory
+corruption and/or crash (CVE-2026-141135).
 Thanks to Andrey Kuvshinov for the vulnerability report.
 </para>
 </change>

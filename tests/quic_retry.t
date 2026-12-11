@@ -1,5 +1,6 @@
 #!/usr/bin/perl
 
+# (C) 2026 Web Server LLC
 # (C) Sergey Kandaurov
 # (C) Nginx, Inc.
 
@@ -77,7 +78,13 @@ $t->run();
 
 my ($s, $sid, $frames, $frame);
 
-$s = Test::Nginx::HTTP3->new(8980);
+# client connections taking part in address validation use explicitly
+# bound local ports to keep client addresses deterministic: a new socket
+# can well be assigned the same ephemeral port by the OS, which would
+# make a reused retry token pass address validation; distinct local ports
+# are guaranteed here as port() never returns an already allocated port
+
+$s = Test::Nginx::HTTP3->new(8980, local_port => 8988);
 $sid = $s->new_stream();
 $frames = $s->read(all => [{ sid => $sid, fin => 1 }, { type => 'NEW_TOKEN' }]);
 
@@ -101,8 +108,10 @@ $frames = $s->read(all => [{ sid => $sid, fin => 1 }]);
 is($frame->{headers}->{':status'}, 403, 'new token success');
 
 # connection with retry token, port won't match
+# (a different local port is used, see above)
 
-$s = Test::Nginx::HTTP3->new(8980, token => $retry_token, probe => 1);
+$s = Test::Nginx::HTTP3->new(8980, token => $retry_token, probe => 1,
+	local_port => 8989);
 $frames = $s->read(all => [{ type => 'CONNECTION_CLOSE' }]);
 
 ($frame) = grep { $_->{type} eq "CONNECTION_CLOSE" } @$frames;

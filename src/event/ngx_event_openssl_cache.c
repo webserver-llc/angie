@@ -1216,12 +1216,16 @@ ngx_ssl_cache_node_free(ngx_rbtree_t *rbtree, ngx_ssl_cache_node_t *cn)
 
     ngx_rbtree_delete(rbtree, &cn->node);
 
+    if (cn->id.type == NGX_SSL_CACHE_DATA) {
+        ngx_explicit_memzero(cn->id.data, cn->id.len);
+    }
+
     if (!ngx_queue_empty(&cn->queue)) {
         ngx_queue_remove(&cn->queue);
 
         ngx_log_debug1(NGX_LOG_DEBUG_CORE, ngx_cycle->log, 0,
-                       "delete cached ssl object: %s", cn->id.data);
-
+                       "delete cached ssl object: %uz bytes",
+                       (size_t) cn->id.len);
         ngx_free(cn);
     }
 }

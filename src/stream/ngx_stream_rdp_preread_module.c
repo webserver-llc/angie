@@ -137,9 +137,10 @@ ngx_stream_rdp_preread_handler(ngx_stream_session_t *s)
 
     len = *(++p) << 8;
     len |= *(++p);
+    p++;
 
-    /* 4 + 8 + 7 + 2 (CR+LF) */
-    if (len < 21) {
+    /* 4 + 7 + 7 + 2 (CR+LF) */
+    if (len < 20) {
         ngx_log_debug0(NGX_LOG_DEBUG_STREAM, c->log, 0,
                        "rdp preread: empty cookie");
         return NGX_DECLINED;
@@ -152,7 +153,7 @@ ngx_stream_rdp_preread_handler(ngx_stream_session_t *s)
     }
 
     end = p + len;
-    p += 8;
+    p += 7;
 
     if (ngx_strncasecmp(p, (u_char *) "Cookie:", 7) != 0) {
         return NGX_DECLINED;
@@ -160,10 +161,8 @@ ngx_stream_rdp_preread_handler(ngx_stream_session_t *s)
 
     p += 7;
 
-    /* only 15 bytes consumed of >17 */
-    if (*p == ' ') {
+    while (p != end && *p == ' ') {
         p++;
-        while (*p == ' ' && ++p != end) { /* void */ };
     }
 
     start = p;
@@ -172,7 +171,7 @@ ngx_stream_rdp_preread_handler(ngx_stream_session_t *s)
         p++;
     }
 
-    if (p == end || p[1] != '\n') {
+    if (end - p < 2 || p[1] != '\n') {
         ngx_log_debug0(NGX_LOG_DEBUG_STREAM, c->log, 0,
                        "rdp preread: bad cookie");
         return NGX_DECLINED;

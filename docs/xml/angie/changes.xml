@@ -9,6 +9,94 @@
 
 <change type="security">
 <para lang="ru">
+при использовании TLSv1.3 переход клиентского HTTP/1.x-соединения
+в режим keepalive, если операция записи в соединение ещё не была
+завершена, мог в редких случаях приводить к падению рабочего
+процесса (CVE-2026-141128);
+исправление портировано из nginx 1.31.11.
+</para>
+<para lang="en">
+when TLSv1.3 was used, switching an HTTP/1.x client connection to
+the keepalive state before a write operation had completed could, in
+rare cases, cause a worker process crash (CVE-2026-141128);
+the fix was ported from nginx 1.31.11.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
+если после отправки ответа тело запроса оставалось непрочитанным
+и подзапрос создавался во время отбрасывания этого тела, могло
+произойти повреждение памяти рабочего процесса или его падение
+(CVE-2026-137663);
+исправление портировано из nginx 1.31.11.
+</para>
+<para lang="en">
+if a subrequest was created while an unread request body was being
+discarded after the response had been sent, this could result in
+worker process memory corruption or a worker process crash
+(CVE-2026-137663);
+the fix was ported from nginx 1.31.11.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
+при проксировании по FastCGI, SCGI или uwsgi с включённой директивой
+"underscores_in_headers" запрос с двумя заголовками, имена которых
+различались только подчёркиванием на месте дефиса (например,
+"X-Foo" и "X_Foo"), мог приводить к переполнению буфера, что
+позволяло атакующему повредить память рабочего процесса
+(CVE-2026-141132);
+исправление портировано из nginx 1.31.11.
+</para>
+<para lang="en">
+when proxying over FastCGI, SCGI, or uwsgi with the
+"underscores_in_headers" directive enabled, a request containing two
+headers whose names differed only in a hyphen versus an underscore
+(for example, "X-Foo" and "X_Foo") could result in a buffer
+overflow, allowing an attacker to corrupt worker process memory
+(CVE-2026-141132);
+the fix was ported from nginx 1.31.11.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
+обработка специально созданного файла MP4-модулем могла приводить к
+переполнению буфера, что позволяло атакующему повредить память
+рабочего процесса (CVE-2026-141138);
+исправление портировано из nginx 1.31.11.
+</para>
+<para lang="en">
+processing of a specially crafted file by the MP4 module could result
+in a buffer overflow, allowing an attacker to corrupt worker process
+memory (CVE-2026-141138);
+the fix was ported from nginx 1.31.11.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
+если директивы "root" или "alias" задавались значением с нулевым
+символом (на практике клиент может передать такой символ только
+в теле запроса, через "$request_body"), значение переменной
+"$document_root" могло включать лишние байты из памяти рабочего
+процесса (CVE-2026-141133);
+исправление портировано из nginx 1.31.11.
+</para>
+<para lang="en">
+if the "root" or "alias" directive was set to a value containing a
+null character (in practice, a client can pass such a character
+only in the request body, via "$request_body"), the value of the
+"$document_root" variable could include extra bytes from worker
+process memory (CVE-2026-141133);
+the fix was ported from nginx 1.31.11.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
 при использовании директивы "mqtt_preread" модуля "stream" обработка
 специально созданного MQTT CONNECT-пакета от клиента могла приводить
 к падению рабочего процесса.<br/>

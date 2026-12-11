@@ -58,6 +58,8 @@ static ngx_inline ngx_int_t ngx_http_upstream_keepalive_v3_gone(
     ngx_connection_t *c);
 #endif
 
+static ngx_int_t ngx_http_upstream_keepalive_connection_stale(
+    ngx_connection_t *c);
 static void ngx_http_upstream_keepalive_dummy_handler(ngx_event_t *ev);
 static void ngx_http_upstream_keepalive_close_handler(ngx_event_t *ev);
 static void ngx_http_upstream_keepalive_close(ngx_connection_t *c);
@@ -275,6 +277,30 @@ ngx_http_upstream_connect_keepalive_peer(ngx_peer_connection_t *pc, void *data)
                                             -1);
             }
 #endif
+
+            /*
+             * The idle close handler evicts a cached connection as soon as
+             * the upstream sends anything (e.g. a GOAWAY frame).  It may not
+             * have run yet though, so re-check the socket to avoid reusing
+             * a connection that has already become unusable.
+             *
+             * The cache item has already been evicted above and the iteration
+             * continues with the saved next queue node, so it is safe to
+             * close the connection and search on.
+             */
+
+#if (NGX_HTTP_V3)
+            if (!c->quic)
+#endif
+            {
+                if (ngx_http_upstream_keepalive_connection_stale(c)) {
+                    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, pc->log, 0,
+                                   "keepalive connection is stale, "
+                                   "closing connection");
+                    ngx_http_upstream_keepalive_close(c);
+                    continue;
+                }
+            }
 
 #if (NGX_HTTP_V3)
             if (ngx_http_upstream_keepalive_v3_gone(c)) {
@@ -508,6 +534,30 @@ ngx_http_upstream_keepalive_v3_gone(ngx_connection_t *c)
 }
 
 #endif
+
+
+static ngx_int_t
+ngx_http_upstream_keepalive_connection_stale(ngx_connection_t *c)
+{
+    int   n;
+    char  buf[1];
+
+    /*
+     * Peek at the socket to detect data (for example, a GOAWAY frame)
+     * or EOF that arrived while the connection was idle in the cache.
+     */
+
+    n = recv(c->fd, buf, 1, MSG_PEEK);
+
+    if (n == -1 && ngx_socket_errno == NGX_EAGAIN) {
+        return 0;
+    }
+
+    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, c->log, 0,
+                   "keepalive connection is not reusable");
+
+    return 1;
+}
 
 
 static void

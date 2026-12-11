@@ -119,6 +119,9 @@ ngx_int_t ngx_quic_crypto_seal(ngx_quic_secret_t *s, ngx_str_t *out,
 void ngx_quic_crypto_cleanup(ngx_quic_secret_t *s);
 ngx_int_t ngx_quic_hkdf_expand(ngx_quic_hkdf_t *hkdf, const EVP_MD *digest,
     ngx_log_t *log);
+ngx_int_t ngx_quic_secret_setup(ngx_log_t *log, ngx_quic_secret_t *s,
+    ngx_quic_ciphers_t *ciphers, ngx_quic_md_t *key, ngx_quic_hkdf_t *seq,
+    ngx_uint_t nseq, ngx_int_t enc, ngx_uint_t hp);
 ngx_int_t ngx_quic_retry_seal(ngx_str_t *ad, ngx_str_t *itag, ngx_log_t *log);
 
 

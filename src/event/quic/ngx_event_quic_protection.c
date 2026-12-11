@@ -156,6 +156,7 @@ ngx_quic_keys_set_initial_secret(ngx_quic_keys_t *keys, ngx_str_t *secret,
                          salt, sizeof(salt))
         != NGX_OK)
     {
+        ngx_explicit_memzero(is, sizeof(is));
         return NGX_ERROR;
     }
 
@@ -195,18 +196,18 @@ ngx_quic_keys_set_initial_secret(ngx_quic_keys_t *keys, ngx_str_t *secret,
 
     for (i = 0; i < (sizeof(seq) / sizeof(seq[0])); i++) {
         if (ngx_quic_hkdf_expand(&seq[i], digest, log) != NGX_OK) {
-            return NGX_ERROR;
+            goto failed;
         }
     }
 
     if (ngx_quic_ciphers(NGX_QUIC_INITIAL_CIPHER, &ciphers) == NGX_ERROR) {
-        return NGX_ERROR;
+        goto failed;
     }
 
     if (ngx_quic_crypto_init(ciphers.c, client, &client_key, keys->client, log)
         == NGX_ERROR)
     {
-        return NGX_ERROR;
+        goto failed;
     }
 
     if (ngx_quic_crypto_init(ciphers.c, server, &server_key, !keys->client, log)
@@ -223,9 +224,17 @@ ngx_quic_keys_set_initial_secret(ngx_quic_keys_t *keys, ngx_str_t *secret,
         goto failed;
     }
 
+    ngx_explicit_memzero(is, sizeof(is));
+    ngx_explicit_memzero(client_key.data, sizeof(client_key.data));
+    ngx_explicit_memzero(server_key.data, sizeof(server_key.data));
+
     return NGX_OK;
 
 failed:
+
+    ngx_explicit_memzero(is, sizeof(is));
+    ngx_explicit_memzero(client_key.data, sizeof(client_key.data));
+    ngx_explicit_memzero(server_key.data, sizeof(server_key.data));
 
     ngx_quic_keys_cleanup(keys);
 
@@ -571,6 +580,14 @@ ngx_quic_crypto_common(ngx_quic_secret_t *s, ngx_str_t *out,
 void
 ngx_quic_crypto_cleanup(ngx_quic_secret_t *s)
 {
+    ngx_explicit_memzero(s->secret.data, sizeof(s->secret.data));
+    ngx_explicit_memzero(s->iv.data, sizeof(s->iv.data));
+    ngx_explicit_memzero(s->hp.data, sizeof(s->hp.data));
+
+    s->secret.len = 0;
+    s->hp.len = 0;
+    s->iv.len = 0;
+
     if (s->ctx) {
 #if (NGX_QUIC_BORINGSSL_EVP_API)
         EVP_AEAD_CTX_free(s->ctx);
@@ -675,13 +692,46 @@ ngx_quic_select_secret(ngx_quic_keys_t *keys,
 
 
 ngx_int_t
+ngx_quic_secret_setup(ngx_log_t *log, ngx_quic_secret_t *s,
+    ngx_quic_ciphers_t *ciphers, ngx_quic_md_t *key, ngx_quic_hkdf_t *seq,
+    ngx_uint_t nseq, ngx_int_t enc, ngx_uint_t hp)
+{
+    ngx_uint_t  i;
+
+    for (i = 0; i < nseq; i++) {
+        if (ngx_quic_hkdf_expand(&seq[i], ciphers->d, log) != NGX_OK) {
+            goto failed;
+        }
+    }
+
+    if (ngx_quic_crypto_init(ciphers->c, s, key, enc, log) == NGX_ERROR) {
+        goto failed;
+    }
+
+    if (hp && ngx_quic_crypto_hp_init(ciphers->hp, s, log) == NGX_ERROR) {
+        goto failed;
+    }
+
+    ngx_explicit_memzero(key->data, sizeof(key->data));
+
+    return NGX_OK;
+
+failed:
+
+    ngx_explicit_memzero(key->data, sizeof(key->data));
+    ngx_quic_crypto_cleanup(s);
+
+    return NGX_ERROR;
+}
+
+
+ngx_int_t
 ngx_quic_keys_set_encryption_secret(ngx_log_t *log, ngx_uint_t is_write,
     ngx_quic_keys_t *keys, ngx_uint_t level, const SSL_CIPHER *cipher,
     const uint8_t *secret, size_t secret_len)
 {
     ngx_int_t            key_len;
     ngx_str_t            secret_str;
-    ngx_uint_t           i;
     ngx_quic_md_t        key;
     ngx_quic_hkdf_t      seq[3];
     ngx_quic_secret_t   *peer_secret;
@@ -704,6 +754,13 @@ ngx_quic_keys_set_encryption_secret(ngx_log_t *log, ngx_uint_t is_write,
         return NGX_ERROR;
     }
 
+    /*
+     * The secret is filled in completely below before anything is derived
+     * from it; it is written only once per connection, so there is nothing
+     * to retire here (see the same function in the OpenSSL QUIC
+     * compatibility layer, which reuses one secret for all read levels).
+     */
+
     peer_secret->secret.len = secret_len;
     ngx_memcpy(peer_secret->secret.data, secret, secret_len);
 
@@ -718,25 +775,8 @@ ngx_quic_keys_set_encryption_secret(ngx_log_t *log, ngx_uint_t is_write,
     ngx_quic_hkdf_set(&seq[1], "tls13 quic iv", &peer_secret->iv, &secret_str);
     ngx_quic_hkdf_set(&seq[2], "tls13 quic hp", &peer_secret->hp, &secret_str);
 
-    for (i = 0; i < (sizeof(seq) / sizeof(seq[0])); i++) {
-        if (ngx_quic_hkdf_expand(&seq[i], ciphers.d, log) != NGX_OK) {
-            return NGX_ERROR;
-        }
-    }
-
-    if (ngx_quic_crypto_init(ciphers.c, peer_secret, &key, is_write, log)
-        == NGX_ERROR)
-    {
-        return NGX_ERROR;
-    }
-
-    if (ngx_quic_crypto_hp_init(ciphers.hp, peer_secret, log) == NGX_ERROR) {
-        return NGX_ERROR;
-    }
-
-    ngx_explicit_memzero(key.data, key.len);
-
-    return NGX_OK;
+    return ngx_quic_secret_setup(log, peer_secret, &ciphers, &key,
+                                 seq, 3, is_write, 1);
 }
 
 
@@ -766,15 +806,13 @@ ngx_quic_keys_discard(ngx_quic_keys_t *keys, ngx_uint_t level)
     ngx_quic_crypto_hp_cleanup(client);
     ngx_quic_crypto_hp_cleanup(server);
 
-    if (client->secret.len) {
-        ngx_explicit_memzero(client->secret.data, client->secret.len);
-        client->secret.len = 0;
-    }
+    client->secret.len = 0;
+    client->hp.len = 0;
+    client->iv.len = 0;
 
-    if (server->secret.len) {
-        ngx_explicit_memzero(server->secret.data, server->secret.len);
-        server->secret.len = 0;
-    }
+    server->secret.len = 0;
+    server->hp.len = 0;
+    server->iv.len = 0;
 }
 
 
@@ -872,15 +910,15 @@ ngx_quic_keys_update(ngx_event_t *ev)
     }
 
     ngx_explicit_memzero(current->client.secret.data,
-                         current->client.secret.len);
+                         sizeof(current->client.secret.data));
     ngx_explicit_memzero(current->server.secret.data,
-                         current->server.secret.len);
+                         sizeof(current->server.secret.data));
 
     current->client.secret.len = 0;
     current->server.secret.len = 0;
 
-    ngx_explicit_memzero(client_key.data, client_key.len);
-    ngx_explicit_memzero(server_key.data, server_key.len);
+    ngx_explicit_memzero(client_key.data, sizeof(client_key.data));
+    ngx_explicit_memzero(server_key.data, sizeof(server_key.data));
 
     if (qc->switch_keys) {
         qc->key_phase ^= 1;
@@ -895,6 +933,9 @@ ngx_quic_keys_update(ngx_event_t *ev)
     return;
 
 failed:
+
+    ngx_explicit_memzero(client_key.data, sizeof(client_key.data));
+    ngx_explicit_memzero(server_key.data, sizeof(server_key.data));
 
     ngx_quic_close_connection(c, NGX_ERROR);
 }
@@ -915,17 +956,13 @@ ngx_quic_keys_cleanup(ngx_quic_keys_t *keys)
     ngx_quic_crypto_cleanup(&next->client);
     ngx_quic_crypto_cleanup(&next->server);
 
-    if (next->client.secret.len) {
-        ngx_explicit_memzero(next->client.secret.data,
-                             next->client.secret.len);
-        next->client.secret.len = 0;
-    }
+    next->client.secret.len = 0;
+    next->client.hp.len = 0;
+    next->client.iv.len = 0;
 
-    if (next->server.secret.len) {
-        ngx_explicit_memzero(next->server.secret.data,
-                             next->server.secret.len);
-        next->server.secret.len = 0;
-    }
+    next->server.secret.len = 0;
+    next->server.hp.len = 0;
+    next->server.iv.len = 0;
 }
 
 

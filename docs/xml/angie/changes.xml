@@ -7,6 +7,21 @@
 
 <changes ver="1.12.7" date="">
 
+<change type="bugfix">
+<para lang="ru">
+директива "rdp_preread" в модуле "stream" могла не извлечь cookie из
+запроса на соединение RDP, полученного частями, и могла прочитать один байт
+за пределами полученных данных.
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+the "rdp_preread" directive in the "stream" module could fail to extract a
+cookie from an RDP connection request received in parts, and could read one
+byte past the received data.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
 <change type="security">
 <para lang="ru">
 при использовании TLSv1.3 переход клиентского HTTP/1.x-соединения

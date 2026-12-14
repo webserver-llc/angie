@@ -18,10 +18,7 @@ use warnings;
 use strict;
 
 use Test::More;
-
 use IO::Select;
-use IO::Socket::SSL;
-
 use Socket qw/ CRLF sockaddr_in inet_aton /;
 
 BEGIN { use FindBin; chdir($FindBin::Bin); }

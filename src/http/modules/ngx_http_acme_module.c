@@ -6513,10 +6513,10 @@ ngx_http_acme_client(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
 
     if (cli->private_key.bits == NGX_CONF_UNSET){
         if (cli->private_key.type == NGX_KT_EC) {
-            cli->private_key.bits = 256;
+            cli->private_key.bits = 384;
 
         } else {
-            cli->private_key.bits = 2048;
+            cli->private_key.bits = 3072;
         }
     }
 

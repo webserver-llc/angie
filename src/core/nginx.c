@@ -9,6 +9,7 @@
 #include <ngx_config.h>
 #include <ngx_core.h>
 #include <angie.h>
+#include "ngx_cgroup.h"
 
 
 static void ngx_show_version_info(void);
@@ -1714,7 +1715,7 @@ ngx_set_worker_processes(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
     value = cf->args->elts;
 
     if (ngx_strcmp(value[1].data, "auto") == 0) {
-        ccf->worker_processes = ngx_ncpu;
+        ccf->worker_processes = ngx_cgroup_cpu_limit(ngx_ncpu);
         return NGX_CONF_OK;
     }
 

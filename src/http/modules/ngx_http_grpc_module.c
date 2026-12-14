@@ -5213,26 +5213,15 @@ ngx_http_grpc_merge_ssl(ngx_conf_t *cf, ngx_http_grpc_loc_conf_t *conf,
 static ngx_int_t
 ngx_http_grpc_set_ssl(ngx_conf_t *cf, ngx_http_grpc_loc_conf_t *glcf)
 {
-    ngx_pool_cleanup_t  *cln;
-
     if (glcf->upstream.ssl->ctx) {
         return NGX_OK;
     }
 
-    if (ngx_ssl_create(glcf->upstream.ssl, glcf->ssl_protocols, NULL)
+    if (ngx_ssl_ctx_create(cf, glcf->upstream.ssl, glcf->ssl_protocols, NULL)
         != NGX_OK)
     {
         return NGX_ERROR;
     }
-
-    cln = ngx_pool_cleanup_add(cf->pool, 0);
-    if (cln == NULL) {
-        ngx_ssl_cleanup_ctx(glcf->upstream.ssl);
-        return NGX_ERROR;
-    }
-
-    cln->handler = ngx_ssl_cleanup_ctx;
-    cln->data = glcf->upstream.ssl;
 
     if (ngx_ssl_ciphers(cf, glcf->upstream.ssl, &glcf->ssl_ciphers, 0)
         != NGX_OK)

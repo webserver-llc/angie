@@ -707,6 +707,35 @@ ngx_ssl_create(ngx_ssl_t *ssl, ngx_uint_t protocols, void *data)
 }
 
 
+/*
+ * TLS contexts are created while the configuration is read and are
+ * freed with the configuration pool.  Register ngx_ssl_cleanup_ctx()
+ * here so that callers do not have to do it themselves.
+ */
+
+ngx_int_t
+ngx_ssl_ctx_create(ngx_conf_t *cf, ngx_ssl_t *ssl, ngx_uint_t protocols,
+    void *data)
+{
+    ngx_pool_cleanup_t  *cln;
+
+    if (ngx_ssl_create(ssl, protocols, data) != NGX_OK) {
+        return NGX_ERROR;
+    }
+
+    cln = ngx_pool_cleanup_add(cf->pool, 0);
+    if (cln == NULL) {
+        ngx_ssl_cleanup_ctx(ssl);
+        return NGX_ERROR;
+    }
+
+    cln->handler = ngx_ssl_cleanup_ctx;
+    cln->data = ssl;
+
+    return NGX_OK;
+}
+
+
 ngx_int_t
 ngx_ssl_certificates(ngx_conf_t *cf, ngx_ssl_t *ssl, ngx_array_t *certs,
     ngx_array_t *keys, ngx_array_t *passwords)

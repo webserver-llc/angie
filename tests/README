@@ -27,6 +27,11 @@ TEST_ANGIE_VERBOSE
     Be a bit more verbose (in particular, print requests sent and responses
     got from Angie).  Note that this requires prove -v (or HARNESS_VERBOSE).
 
+TEST_ANGIE_API_VERBOSE
+
+    Dump each API entity during the status tree traversal (requires
+    prove -v).
+
 TEST_ANGIE_TMPDIR
 
     Use provided temporary directory for the test instead of creating one.

@@ -10,16 +10,25 @@ use strict;
 use Exporter qw/import/;
 BEGIN {
 	our @EXPORT_OK = qw/
-		api_status traverse_api_status %STATUS_ZONES
-		fill_status_zone check_status_zone check_no_status_zone wait_zone
+		api_status traverse_api_status %STATUS_ZONES fill_status_zone
+		check_status_zone check_no_status_zone wait_zone
 	/;
 }
 
-use Test::Deep qw/
-	any re hash_each subhashof cmp_deeply cmp_details deep_diag ignore /;
+use Test::Deep qw/any re hash_each subhashof cmp_deeply cmp_details deep_diag
+	ignore/;
 use Test::More;
 
-use Test::Utils qw/:json :re deep_merge get_caller wait_for/;
+use Test::Utils qw/:re :http get_json deep_merge get_caller wait_for/;
+
+eval { require JSON; };
+plan(skip_all => 'JSON is not installed') if $@;
+
+# a single kept-alive connection to the API, reused by traverse_api_status();
+# the peer may change between test sessions, so its path is remembered
+my $conn;
+
+my $re_405 = re('405 Method Not Allowed');
 
 my %default_http_location_zone = (
 	requests  => {
@@ -446,13 +455,72 @@ sub api_status {
 	return $status;
 }
 
+# minimal HTTP/1.1 client for the API, so that a full traversal of the
+# status tree needs a single connection instead of one per request;
+# returns the {h, j} response structure or undef when the request failed
+# to complete even after a reconnect
+
+sub api_disconnect {
+	return unless $conn;
+	close $conn->{sock} if $conn->{sock};
+	undef $conn;
+}
+
+sub api_request {
+	my ($peer, $method, $uri, $body) = @_;
+
+	my $req = http_request($method, $uri, $body, '1.1');
+
+	for (1 .. 2) {
+		api_disconnect() if $conn && $conn->{peer} ne $peer;
+
+		unless ($conn) {
+			my $s = http_connect(Peer => $peer);
+			unless ($s) {
+				diag "Can't connect to the API socket $peer: $!\n";
+				return;
+			}
+
+			$conn = {peer => $peer, sock => $s};
+		}
+
+		my $response = http_roundtrip($conn->{sock}, $req);
+		my $res = parse_json_response($response);
+
+		if ($res->{h} && $res->{h} =~ /^HTTP\//) {
+			# a response with "Connection: close" ends the session
+			api_disconnect() if $res->{h} =~ /^Connection:\s*close\b/im;
+			return $res;
+		}
+
+		# the kept-alive connection may have gone away, e.g. during a
+		# reload, so reconnect once and retry the request
+		api_disconnect();
+	}
+
+	return;
+}
+
 sub traverse_api_status {
+	my @res = api_traverse(@_);
+
+	# do not let the kept-alive connection outlive the traversal: an idle
+	# connection to a retiring worker would delay a reload or a graceful stop
+	api_disconnect();
+
+	return @res;
+}
+
+sub api_traverse {
 	my ($uri, $expected, %extra) = @_;
 
 	my $optional = delete $extra{optional};
 
-	my $api_status = get_json($uri, %extra);
-	debug(explain($api_status));
+	my $peer = $extra{unix_socket_params} && $extra{unix_socket_params}{Peer};
+
+	my $res = api_request($peer, 'GET', $uri);
+	my $api_status = defined $res ? $res->{j} : undef;
+	debug(explain($api_status)) if $ENV{TEST_ANGIE_API_VERBOSE};
 
 	# An optional entity may legitimately disappear between the parent's GET
 	# and this one (e.g. an ACME client's "next_run" is absent while the
@@ -475,12 +543,12 @@ sub traverse_api_status {
 
 	(my $uri_short = $uri) =~ s/auto-generated-api/status/;
 
-	my $got = put_json($uri, {}, 0, %extra);
+	my $got = api_request($peer, 'PUT', $uri, '{}');
 	my $exp = {
-		h => re('405 Method Not Allowed'),
+		h => $re_405,
 		j => {
 			'description' => 'The PUT method is not allowed for the'
-				. ' requested API entity "' . $uri_short . '".',
+				. " requested API entity \"$uri_short\".",
 			'error' => 'MethodNotAllowed'
 		}
 	};
@@ -493,12 +561,12 @@ sub traverse_api_status {
 	}
 	debug("PUT $uri OK");
 
-	$got = delete_json($uri, %extra);
+	$got = api_request($peer, 'DELETE', $uri);
 	$exp = {
-		h => re('405 Method Not Allowed'),
+		h => $re_405,
 		j => {
 			'description' => 'The DELETE method is not allowed for the'
-				. ' requested API entity "' . $uri_short . '".',
+				. " requested API entity \"$uri_short\".",
 			'error' => 'MethodNotAllowed'
 		}
 	};
@@ -511,12 +579,12 @@ sub traverse_api_status {
 	}
 	debug("DELETE $uri OK");
 
-	$got = patch_json($uri, {a => '123'}, 0, %extra);
+	$got = api_request($peer, 'PATCH', $uri, '{"a":"123"}');
 	$exp = {
-		h => re('405 Method Not Allowed'),
+		h => $re_405,
 		j => {
 			'description' => 'The PATCH method is not allowed for the'
-				. ' requested API entity "' . $uri_short . '".',
+				. " requested API entity \"$uri_short\".",
 			'error' => 'MethodNotAllowed'
 		}
 	};
@@ -557,7 +625,7 @@ sub traverse_api_status {
 			$expected_val = ignore();
 		}
 
-		my ($res, $details) = traverse_api_status("${uri}${key}/",
+		my ($res, $details) = api_traverse("${uri}${key}/",
 			$expected_val, %extra, optional => $optional_children);
 
 		return $res, $details

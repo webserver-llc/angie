@@ -1198,6 +1198,7 @@ sub auto_generated_api {
         listen unix:$self->{_api_socket};
 
         location $self->{_api_location} {
+            keepalive_requests 10000;
             api /status/;
         }
     }

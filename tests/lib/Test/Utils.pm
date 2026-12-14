@@ -13,15 +13,19 @@ use Exporter qw/import/;
 BEGIN {
 	our @EXPORT_OK = qw/ get_json get_json_stable put_json delete_json
 		patch_json annotate getconn hash_like stream_daemon
-		socket_read trim log2i log2o log2c
+		socket_read log2i log2o log2c trim
+		read_http_response parse_json_response read_http_header http_request
+		http_connect http_roundtrip
 		$TIME_RE $NUM_RE $POSITIVE_NUM is_positive_num get_caller
-		wait_for wait_until get_primary_user_group deep_merge read_http_header
+		wait_for wait_until get_primary_user_group deep_merge
 	/;
 
 	our %EXPORT_TAGS = (
 		json => [
 			qw/ get_json get_json_stable put_json delete_json patch_json /
 		],
+		http => [ qw/ read_http_header read_http_response http_request
+			http_connect http_roundtrip parse_json_response / ],
 		log  => [ qw/ log2i log2o log2c / ],
 		re   => [ qw/ $TIME_RE $NUM_RE $POSITIVE_NUM is_positive_num / ],
 	);
@@ -29,15 +33,18 @@ BEGIN {
 
 use IO::Select;
 use IO::Socket qw/ SHUT_WR TCP_MAXSEG TCP_NODELAY IPPROTO_TCP /;
+use IO::Socket::UNIX;
 use List::Util qw/ sum0 /;
 use Time::HiRes qw/ time /;
 use Test::More;
 use Test::Deep qw/ re code eq_deeply cmp_deeply /;
 
-use Test::Nginx qw/ http http_get log_in log_out port /;
+use Test::Nginx qw/ http http_get log_in log_out /;
 
 eval { require JSON; };
-plan(skip_all => "JSON is not installed") if $@;
+plan(skip_all => 'JSON is not installed') if $@;
+
+my $jobj = JSON->new->allow_nonref;
 
 # ISO8601: "1970-01-01T00:00:00.000Z", .000 is optional
 our $TIME_RE = re(qr/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/);
@@ -54,20 +61,13 @@ sub is_positive_num {
 	return 1;
 }
 
-sub _parse_response {
+sub parse_json_response {
 	my $response = shift;
 
-	my ($headers, $body) =  split /\n\r/, $response, 2;
+	my ($headers, $body) = split /\n\r/, $response, 2;
 
-	my $json;
-	eval {
-		# allows to accept scalars as valid JSON
-		my $jobj = JSON->new->allow_nonref;
-		$json = $jobj->decode($body);
-	};
-	if ($@) {
-		undef $json;
-	}
+	# allows to accept scalars as valid JSON
+	my $json = eval { $jobj->decode($body // '') };
 
 	return {h => $headers, j => $json};
 }
@@ -75,7 +75,7 @@ sub _parse_response {
 sub get_json {
 	my ($uri, %extra) = @_;
 
-	my $res = _parse_response(http_get($uri, %extra));
+	my $res = parse_json_response(http_get($uri, %extra));
 	return $res->{j};
 }
 
@@ -111,51 +111,38 @@ sub delete_json {
 	my ($uri, %extra) = @_;
 
 	my $response = http_delete($uri, %extra);
-	return _parse_response($response);
+	return parse_json_response($response);
 }
 
 sub send_json {
 	my ($method, $uri, $jbody, $asis, %extra) = @_;
 
-	my $payload;
+	my $payload = ($asis) ? $jbody : $jobj->encode($jbody);
+	my $response = http(http_request($method, $uri, $payload), %extra);
 
-	if ($asis) {
-		$payload = $jbody;
-	} else {
-		# allows to accept scalars as valid JSON
-		my $jobj = JSON->new->allow_nonref;
-		$payload = $jobj->encode($jbody);
-	}
-
-	my $response = http_body($method, $uri, $payload, %extra);
-	return _parse_response($response);
+	return parse_json_response($response);
 }
 
 sub http_delete($;%) {
 	my ($url, %extra) = @_;
-	return http(<<EOF, %extra);
-DELETE $url HTTP/1.0
-Host: localhost
-
-EOF
+	return http(http_request('DELETE', $url), %extra);
 }
 
-sub http_body {
-	my ($method, $url, $body, %extra) = @_;
+sub http_request {
+	my ($method, $url, $body, $proto) = @_;
 
-	my $clen;
-	{
-		use bytes;
-		$clen = length($body);
+	$proto //= '1.0';
+	my $req = "$method $url HTTP/$proto\r\nHost: localhost\r\n";
+
+	if (defined $body) {
+		my $clen = do { use bytes; length $body };
+		$req .= "Content-Length: $clen\r\n";
 	}
 
-	return http(<<EOF, %extra);
-$method $url HTTP/1.0
-Host: localhost
-Content-Length: $clen
+	$req .= "\r\n";
+	$req .= $body if defined $body;
 
-$body
-EOF
+	return $req;
 }
 
 sub annotate {
@@ -169,14 +156,8 @@ sub annotate {
 sub getconn {
 	my ($host, $port) = @_;
 
-	my $s = IO::Socket::INET->new(
-		Proto    => 'tcp',
-		PeerPort => $port,
-		PeerHost => $host // '127.0.0.1'
-	)
+	http_connect(PeerHost => $host, PeerPort => $port)
 		or die "Can't connect to nginx: $!\n";
-
-	return $s;
 }
 
 # compares two hashes with some allowance
@@ -207,6 +188,7 @@ sub hash_like {
 		if ok($pass == 1, "$test_name");
 
 	diag(explain({
+		caller => get_caller(),
 		test_name => $test_name, allowance => $allowance,
 		got => $got, expected => $expected,
 	}));
@@ -229,9 +211,8 @@ sub socket_read {
 
 		$data .= $buffer;
 
-		if (defined $extra{trailing_char}) {
-			last if $buffer =~ /\Q$extra{trailing_char}\E$/;
-		}
+		last if defined $extra{trailing_char}
+			&& $buffer =~ /\Q$extra{trailing_char}\E$/;
 	}
 
 	log_in($data);
@@ -295,7 +276,7 @@ sub stream_daemon {
 			trailing_char => $params->{trailing_char} // '$');
 		log2i("$client_port $input");
 
-		my $output = $client->sockport();
+		my $output = $client_port;
 		my $output_length = length $output;
 		if (defined $params->{response_length}) {
 			my $response_length = $params->{response_length};
@@ -327,6 +308,94 @@ sub trim {
 	my $string = shift;
 	$string =~ s/^\s+|\s+$//g;
 	return $string;
+}
+
+sub read_http_header {
+	my ($s) = @_;
+
+	my $buf = '';
+	while ($buf !~ /\r\n\r\n$/s) {
+		my $r = sysread($s, my $c, 4096);
+		last if !defined($r) || $r == 0;
+		$buf .= $c;
+	}
+
+	return $buf;
+}
+
+# reads an HTTP response from a socket, parsing the headers and body
+# using Content-Length; the Content-Length header is required
+sub read_http_response {
+	my ($socket, $timeout) = @_;
+
+	my $deadline = time() + ($timeout // 8);
+
+	my $data = '';
+	for (;;) {
+		my $sep = index($data, "\r\n\r\n");
+
+		if ($sep >= 0) {
+			my $headers = substr($data, 0, $sep);
+			my $body    = substr($data, $sep + 4);
+
+			my ($clen) = $headers =~ /^Content-Length:\s*(\d+)/mi;
+
+			return $data if !defined $clen || length($body) >= $clen;
+		}
+
+		my $left = $deadline - time();
+		last if $left <= 0;
+
+		last unless IO::Select->new($socket)->can_read($left);
+
+		my $read = sysread($socket, my $chunk, 4096);
+
+		# an interrupted read just misses the already reported data
+		next if !defined $read && $!{EINTR};
+
+		last unless defined $read && $read > 0; # error or premature close
+
+		$data .= $chunk;
+	}
+
+	return '';
+}
+
+# persistent HTTP/1.1 session primitives: connect once with http_connect()
+# and then send many requests through the same socket with http_roundtrip()
+#
+# http_connect() takes the IO::Socket constructor keys: Peer => $path for
+# a unix socket, PeerAddr => 'host:port' for TCP, Timeout => $timeout for
+# socket connection timeout; it returns the socket or undef on failure
+sub http_connect {
+	my (%extra) = @_;
+
+	$extra{Timeout} //= 8;
+
+	unless (defined $extra{Peer}) {
+		$extra{PeerHost} //= '127.0.0.1';
+		return IO::Socket::INET->new(Proto => 'tcp', %extra);
+	}
+
+	return IO::Socket::UNIX->new(%extra);
+}
+
+# sends a request over a socket connected by http_connect() and reads
+# a single response back without closing the socket; returns the raw
+# response string, empty on incomplete response
+sub http_roundtrip {
+	my ($s, $request, $timeout) = @_;
+
+	local $SIG{PIPE} = 'IGNORE';
+
+	log_out($request);
+
+	eval { $s->print($request) };
+
+	my $response = read_http_response($s, $timeout);
+	log_in($response);
+
+	return $response;
 }
 
 sub get_caller {
@@ -447,19 +516,6 @@ sub deep_merge {
 	}
 
 	return $merged;
-}
-
-sub read_http_header {
-	my ($s) = @_;
-
-	my $buf = '';
-	while ($buf !~ /\r\n\r\n$/s) {
-		my $r = sysread($s, my $c, 4096);
-		last if !defined($r) || $r == 0;
-		$buf .= $c;
-	}
-
-	return $buf;
 }
 
 1;

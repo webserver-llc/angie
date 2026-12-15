@@ -1,4 +1,81 @@
 
+Changes with Angie 1.12.7                                        15 Dec 2026
+
+    *) Security: when HTTP/3 was used, an attacker could cause a worker
+       process crash with specially crafted messages.
+       Thanks to Andrey Kuvshinov for the vulnerability report.
+
+    *) Security: when the "mqtt_preread" directive in the "stream" module
+       was used, processing of a specially crafted MQTT CONNECT packet from
+       an attacker might lead to a worker process crash.
+       Thanks to Andrey Kuvshinov for the vulnerability report.
+
+    *) Security: processing of a specially crafted file by the MP4 module
+       could result in a buffer overflow, allowing an attacker to corrupt
+       worker process memory (CVE-2026-141138); the fix was ported from
+       nginx 1.31.11.
+
+    *) Security: when proxying over FastCGI, SCGI, or uwsgi with the
+       "underscores_in_headers" directive enabled, a request containing two
+       headers whose names differed only in a hyphen versus an underscore
+       (for example, "X-Foo" and "X_Foo") could result in a buffer overflow,
+       allowing an attacker to corrupt worker process memory
+       (CVE-2026-141132); the fix was ported from nginx 1.31.11.
+
+    *) Security: when TLSv1.3 was used, switching an HTTP/1.x connection
+       accepted from a client to the keepalive state before a write
+       operation had completed could, in rare cases, cause a worker process
+       crash (CVE-2026-141128); the fix was ported from nginx 1.31.11.
+
+    *) Security: when HTTP/3 was used, an attacker could cause excessive
+       server resource usage before the TLS handshake was complete; the bug
+       had appeared in 1.4.0.
+       Thanks to Andrey Kuvshinov for the vulnerability report.
+
+    *) Security: when SSL was used in the HTTP module, an attacker could
+       prevent idle connections of a worker process from being closed, so
+       that new connections might be rejected when free connections were
+       running out (the "worker_connections" directive).
+       Thanks to Andrey Kuvshinov for the vulnerability report.
+
+    *) Security: an attacker in a man-in-the-middle (MITM) position before a
+       proxied server could corrupt worker process memory or cause a worker
+       process crash when requests were proxied over HTTP/3.
+       Thanks to Andrey Kuvshinov for the vulnerability report.
+
+    *) Security: when HTTP/3 was used with OCSP (the "ssl_stapling" or
+       "ssl_ocsp" directive) and there were not enough free connections (the
+       "worker_connections" directive), a QUIC connection could be
+       mistakenly closed during an SSL handshake; as a result, worker
+       process memory corruption or a worker process crash could occur
+       (CVE-2026-141135).
+       Thanks to Andrey Kuvshinov for the vulnerability report.
+
+    *) Security: if a request body was left unread after the response was
+       sent and a subrequest was created while this body was being
+       discarded, in rare cases this could result in worker process memory
+       corruption or a worker process crash (CVE-2026-137663); the fix was
+       ported from nginx 1.31.11.
+
+    *) Security: if the "root" or "alias" directive was set to a value
+       containing a null character (in practice, a client can pass such a
+       character only in the request body, via "$request_body"), the value
+       of the "$document_root" variable could include extra bytes from
+       worker process memory (CVE-2026-141133); the fix was ported from
+       nginx 1.31.11.
+
+    *) Security: on builds with memory checking (address sanitizer, guard
+       pages), an attacker could cause a worker process crash with a
+       specially crafted connection request when the "rdp_preread" directive
+       in the "stream" module was used.
+       Thanks to Andrey Kuvshinov for the vulnerability report.
+
+    *) Bugfix: the "rdp_preread" directive in the "stream" module might fail
+       to extract the cookie from an RDP connection request received in
+       parts.
+       Thanks to Andrey Kuvshinov for the error report.
+
+
 Changes with Angie 1.12.6                                        26 Nov 2026
 
     *) Security: when the "ssl_early_data" directive was used in the HTTP

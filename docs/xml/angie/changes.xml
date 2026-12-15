@@ -7,82 +7,45 @@
 
 <changes ver="1.12.7" date="">
 
-<change type="bugfix">
+<change type="security">
 <para lang="ru">
-при использовании SSL/TLS клиент, не читавший ответ и не закрывавший
-соединение, мог препятствовать закрытию простаивающих соединений при
-нехватке свободных соединений рабочего процесса; новые подключения
-переставали приниматься.
-Спасибо Андрею Кувшинову за сообщение об ошибке.
+при использовании HTTP/3 атакующий мог вызвать падение рабочего
+процесса специально созданными сообщениями.<br/>
+Спасибо Андрею Кувшинову за сообщение об уязвимости.
 </para>
 <para lang="en">
-when using SSL/TLS, a client that did not read the response and did not
-close the connection could prevent idle connections from being closed
-when free worker connections were running out; new connections could
-no longer be accepted.
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-при проксировании по HTTP/3 обработка специально созданного
-Retry-пакета от проксируемого сервера могла приводить к повреждению
-памяти рабочего процесса или его падению;
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-when proxying over HTTP/3, processing of a specially crafted Retry
-packet from a proxied server might result in worker process memory
-corruption or a worker process crash;
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-директива "rdp_preread" в модуле "stream" могла не извлечь cookie из
-запроса на соединение RDP, полученного частями, и могла прочитать один байт
-за пределами полученных данных.
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-the "rdp_preread" directive in the "stream" module could fail to extract a
-cookie from an RDP connection request received in parts, and could read one
-byte past the received data.
-Thanks to Andrey Kuvshinov for the error report.
+when HTTP/3 was used, an attacker could cause a worker process crash
+with specially crafted messages.<br/>
+Thanks to Andrey Kuvshinov for the vulnerability report.
 </para>
 </change>
 
 <change type="security">
 <para lang="ru">
-при использовании TLSv1.3 переход клиентского HTTP/1.x-соединения
-в режим keepalive, если операция записи в соединение ещё не была
-завершена, мог в редких случаях приводить к падению рабочего
-процесса (CVE-2026-141128);
-исправление портировано из nginx 1.31.11.
+при использовании директивы "mqtt_preread" модуля "stream" обработка
+специально созданного атакующим MQTT CONNECT-пакета могла приводить
+к падению рабочего процесса.<br/>
+Спасибо Андрею Кувшинову за сообщение об уязвимости.
 </para>
 <para lang="en">
-when TLSv1.3 was used, switching an HTTP/1.x client connection to
-the keepalive state before a write operation had completed could, in
-rare cases, cause a worker process crash (CVE-2026-141128);
-the fix was ported from nginx 1.31.11.
+when the "mqtt_preread" directive in the "stream" module was used,
+processing of a specially crafted MQTT CONNECT packet from an
+attacker might lead to a worker process crash.<br/>
+Thanks to Andrey Kuvshinov for the vulnerability report.
 </para>
 </change>
 
 <change type="security">
 <para lang="ru">
-если после отправки ответа тело запроса оставалось непрочитанным
-и подзапрос создавался во время отбрасывания этого тела, могло
-произойти повреждение памяти рабочего процесса или его падение
-(CVE-2026-137663);
+обработка специально созданного файла MP4-модулем могла приводить к
+переполнению буфера, что позволяло атакующему повредить память
+рабочего процесса (CVE-2026-141138);
 исправление портировано из nginx 1.31.11.
 </para>
 <para lang="en">
-if a subrequest was created while an unread request body was being
-discarded after the response had been sent, this could result in
-worker process memory corruption or a worker process crash
-(CVE-2026-137663);
+processing of a specially crafted file by the MP4 module could result
+in a buffer overflow, allowing an attacker to corrupt worker process
+memory (CVE-2026-141138);
 the fix was ported from nginx 1.31.11.
 </para>
 </change>
@@ -110,15 +73,100 @@ the fix was ported from nginx 1.31.11.
 
 <change type="security">
 <para lang="ru">
-обработка специально созданного файла MP4-модулем могла приводить к
-переполнению буфера, что позволяло атакующему повредить память
-рабочего процесса (CVE-2026-141138);
+при использовании TLSv1.3 переход принятого от клиента
+HTTP/1.x-соединения в режим keepalive, если операция записи в
+соединение ещё не была завершена, мог в редких случаях приводить к
+падению рабочего процесса (CVE-2026-141128);
 исправление портировано из nginx 1.31.11.
 </para>
 <para lang="en">
-processing of a specially crafted file by the MP4 module could result
-in a buffer overflow, allowing an attacker to corrupt worker process
-memory (CVE-2026-141138);
+when TLSv1.3 was used, switching an HTTP/1.x connection accepted
+from a client to the keepalive state before a write operation had
+completed could, in rare cases, cause a worker process crash
+(CVE-2026-141128);
+the fix was ported from nginx 1.31.11.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
+при использовании HTTP/3 атакующий мог вызвать избыточное
+потребление ресурсов сервера до завершения TLS-рукопожатия;
+проблема появилась в 1.4.0.<br/>
+Спасибо Андрею Кувшинову за сообщение об уязвимости.
+</para>
+<para lang="en">
+when HTTP/3 was used, an attacker could cause excessive server
+resource usage before the TLS handshake was complete;
+the bug had appeared in 1.4.0.<br/>
+Thanks to Andrey Kuvshinov for the vulnerability report.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
+при использовании SSL в HTTP-модуле атакующий мог препятствовать
+закрытию простаивающих соединений рабочего процесса, из-за чего при
+нехватке свободных соединений (директива "worker_connections") новые
+подключения могли отклоняться.<br/>
+Спасибо Андрею Кувшинову за сообщение об уязвимости.
+</para>
+<para lang="en">
+when SSL was used in the HTTP module, an attacker could prevent
+idle connections of a worker process from being closed, so that new
+connections might be rejected when free connections were running out
+(the "worker_connections" directive).<br/>
+Thanks to Andrey Kuvshinov for the vulnerability report.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
+атакующий в позиции посредника (MITM) перед проксируемым сервером
+мог вызвать повреждение памяти рабочего процесса или его падение при
+проксировании запросов по HTTP/3.<br/>
+Спасибо Андрею Кувшинову за сообщение об уязвимости.
+</para>
+<para lang="en">
+an attacker in a man-in-the-middle (MITM) position before a proxied
+server could corrupt worker process memory or cause a worker process
+crash when requests were proxied over HTTP/3.<br/>
+Thanks to Andrey Kuvshinov for the vulnerability report.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
+при использовании HTTP/3 с OCSP (директивы "ssl_stapling" или
+"ssl_ocsp") в условиях нехватки свободных соединений (директива
+"worker_connections") QUIC-соединение могло быть ошибочно закрыто во
+время SSL-рукопожатия; в результате могло произойти повреждение памяти
+рабочего процесса или его падение (CVE-2026-141135).<br/>
+Спасибо Андрею Кувшинову за сообщение об уязвимости.
+</para>
+<para lang="en">
+when HTTP/3 was used with OCSP (the "ssl_stapling" or "ssl_ocsp"
+directive) and there were not enough free connections (the
+"worker_connections" directive), a QUIC connection could be mistakenly
+closed during an SSL handshake; as a result, worker process memory
+corruption or a worker process crash could occur (CVE-2026-141135).<br/>
+Thanks to Andrey Kuvshinov for the vulnerability report.
+</para>
+</change>
+
+<change type="security">
+<para lang="ru">
+если после отправки ответа тело запроса оставалось непрочитанным
+и подзапрос создавался во время отбрасывания этого тела, в редких
+случаях могло произойти повреждение памяти рабочего процесса или
+его падение (CVE-2026-137663);
+исправление портировано из nginx 1.31.11.
+</para>
+<para lang="en">
+if a request body was left unread after the response was sent and
+a subrequest was created while this body was being discarded, in
+rare cases this could result in worker process memory corruption
+or a worker process crash (CVE-2026-137663);
 the fix was ported from nginx 1.31.11.
 </para>
 </change>
@@ -144,75 +192,32 @@ the fix was ported from nginx 1.31.11.
 
 <change type="security">
 <para lang="ru">
-при использовании директивы "mqtt_preread" модуля "stream" обработка
-специально созданного MQTT CONNECT-пакета от клиента могла приводить
-к падению рабочего процесса.<br/>
+на сборках с контролем памяти (адресный санитайзер, guard-страницы)
+при использовании директивы "rdp_preread" в модуле "stream"
+атакующий мог вызвать падение рабочего процесса специально созданным
+запросом на соединение.<br/>
 Спасибо Андрею Кувшинову за сообщение об уязвимости.
 </para>
 <para lang="en">
-when the "mqtt_preread" directive in the "stream" module was used,
-processing of a specially crafted MQTT CONNECT packet from a client
-might lead to a worker process crash.<br/>
+on builds with memory checking (address sanitizer, guard pages), an
+attacker could cause a worker process crash with a specially crafted
+connection request when the "rdp_preread" directive in the "stream"
+module was used.<br/>
 Thanks to Andrey Kuvshinov for the vulnerability report.
 </para>
 </change>
 
-<change type="security">
+<change type="bugfix">
 <para lang="ru">
-HTTP/3-клиент мог вызывать избыточное использование ресурсов сервера;
-проблема существовала начиная с версии 1.4.0;
-Спасибо Андрею Кувшинову за сообщение об уязвимости.
+директива "rdp_preread" в модуле "stream" могла не извлечь cookie из
+запроса на соединение RDP, полученного частями.<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
 </para>
 <para lang="en">
-HTTP/3 client might cause excessive server resource usage;
-the bug was present since 1.4.0;
-Thanks to Andrey Kuvshinov for the vulnerability report.
-</para>
-</change>
-
-<change type="security">
-<para lang="ru">
-при получении запоздалого QUIC Retry-пакета для HTTP/3-соединения
-с проксируемым сервером, находящегося в режиме keepalive, обработка
-могла приводить к падению рабочего процесса.<br/>
-Спасибо Андрею Кувшинову за сообщение об уязвимости.
-</para>
-<para lang="en">
-processing of a late QUIC Retry packet received for a keepalive HTTP/3
-connection to a proxied server might cause a worker process crash.<br/>
-Thanks to Andrey Kuvshinov for the vulnerability report.
-</para>
-</change>
-
-<change type="security">
-<para lang="ru">
-при использовании HTTP/3 обработка специально созданных сообщений клиента
-могла приводить к падению рабочего процесса;
-Спасибо Андрею Кувшинову за сообщение об уязвимости.
-</para>
-<para lang="en">
-when HTTP/3 was used, processing of specially crafted messages from a client
-might lead to a worker process crash;
-Thanks to Andrey Kuvshinov for the vulnerability report.
-</para>
-</change>
-
-<change type="security">
-<para lang="ru">
-при использовании HTTP/3 с OCSP (stapling или валидация клиентских
-сертификатов) в условиях нехватки свободных соединений (директива
-"worker_connections") QUIC-соединение могло быть ошибочно закрыто во время
-выполнения рукопожатия SSL, что приводило к повреждению памяти рабочего
-процесса и/или к его падению (CVE-2026-141135).
-Спасибо Андрею Кувшинову за сообщение об уязвимости.
-</para>
-<para lang="en">
-when HTTP/3 was used with OCSP (stapling or validation of client
-certificates) and there were not enough free connections (the
-"worker_connections" directive), a QUIC connection might be mistakenly
-closed during an SSL handshake, resulting in worker process memory
-corruption and/or crash (CVE-2026-141135).
-Thanks to Andrey Kuvshinov for the vulnerability report.
+the "rdp_preread" directive in the "stream" module might fail to
+extract the cookie from an RDP connection request received in
+parts.<br/>
+Thanks to Andrey Kuvshinov for the error report.
 </para>
 </change>
 

@@ -33,7 +33,7 @@ eval { require Date::Parse; };
 plan(skip_all => 'Date::Parse not installed') if $@;
 
 my $t = Test::Nginx->new()
-	->has(qw/http_acme http_api http_ssl socket_ssl rewrite/)
+	->has(qw/http_acme http_api http_ssl socket_ssl_sni rewrite/)
 	->has(qw/stream stream_acme stream_ssl stream_return/);
 
 # XXX

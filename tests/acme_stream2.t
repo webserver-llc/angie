@@ -22,7 +22,7 @@ use Test::Nginx::Stream qw/ stream /;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http_acme http_ssl socket_ssl rewrite/)
+my $t = Test::Nginx->new()->has(qw/http_acme http_ssl socket_ssl_sni rewrite/)
 	->has(qw/stream stream_acme stream_ssl stream_return/);
 
 $t->write_file_expand('nginx.conf', <<"EOF");

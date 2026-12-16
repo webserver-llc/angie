@@ -18,6 +18,7 @@ BEGIN {
 		http_connect http_roundtrip
 		$TIME_RE $NUM_RE $POSITIVE_NUM is_positive_num get_caller
 		wait_for wait_until get_primary_user_group deep_merge
+		rosa13_broken_x265 ubuntu24_broken_libheif
 	/;
 
 	our %EXPORT_TAGS = (
@@ -31,6 +32,7 @@ BEGIN {
 	);
 }
 
+use Cwd qw/ abs_path /;
 use IO::Select;
 use IO::Socket qw/ SHUT_WR TCP_MAXSEG TCP_NODELAY IPPROTO_TCP /;
 use IO::Socket::UNIX;
@@ -516,6 +518,61 @@ sub deep_merge {
 	}
 
 	return $merged;
+}
+
+sub os_release_field {
+	my ($field) = @_;
+
+	open(my $fh, '<', '/etc/os-release') or return '';
+	my $data = do { local $/; <$fh> };
+	close($fh);
+
+	return ($data =~ /^$field=["']?([^"'\s]+)/m) ? $1 : '';
+}
+
+sub rosa13_broken_x265 {
+	return 0 if os_release_field('ID') ne 'rosa';
+	return 0 if os_release_field('VERSION_ID') ne '13';
+
+	return (-e '/usr/lib64/libx265.so.212') ? 1 : 0;
+}
+
+sub ubuntu24_broken_libheif {
+	# the 1.17.6 release itself is fine, only its Ubuntu 24.04 backports
+	# listed here crash worker processes when handling AVIF/HEIC images
+
+	my @broken = qw/ 1.17.6-1ubuntu4.10 1.17.6-1ubuntu4.11 /;
+
+	return 0 if os_release_field('ID') ne 'ubuntu';
+	return 0 if os_release_field('VERSION_ID') ne '24.04';
+
+	my ($libheif) = `ldd $Test::Nginx::NGINX 2>/dev/null`
+		=~ m{^\s*libheif\.so\.\S+\s+=>\s+(/\S+)}m;
+
+	# no libheif around
+	return 0 if !defined $libheif;
+
+	# ldd may resolve the library through the /lib symlink (usrmerge), while
+	# the dpkg database only knows files by their real path
+	$libheif = abs_path($libheif) || $libheif;
+
+	# keep the ":arch" qualifier, if present, to query the very instance
+	# of the package owning that library (dpkg -W prints every matching
+	# architecture otherwise)
+	my ($package) = `dpkg -S $libheif 2>/dev/null` =~ /^(\S+):/m;
+
+	# the library is not owned by a system package, e.g. the binary was
+	# linked with a custom one (--with-ld-opt=-Wl,-rpath,...), whose
+	# version can't be determined
+	return 0 if !defined $package;
+
+	my ($libversion) = `dpkg-query -W -f='\${Version}\\n' $package 2>/dev/null`
+		=~ /^(\S+)/;
+
+	return 0 if !defined $libversion;
+
+	return 1 if grep { $_ eq $libversion } @broken;
+	return 0;
 }
 
 1;

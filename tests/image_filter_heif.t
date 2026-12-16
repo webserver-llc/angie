@@ -15,7 +15,7 @@ BEGIN { use FindBin; chdir($FindBin::Bin); }
 
 use lib 'lib';
 use Test::Nginx;
-use Test::Utils qw/get_json/;
+use Test::Utils qw/get_json rosa13_broken_x265 ubuntu24_broken_libheif/;
 
 ###############################################################################
 
@@ -24,6 +24,9 @@ select STDOUT; $| = 1;
 
 eval { require GD; };
 plan(skip_all => 'GD not installed') if $@;
+
+plan(skip_all => 'libheif is broken on Ubuntu 24.04')
+	if ubuntu24_broken_libheif();
 
 my $t = Test::Nginx->new()->has(qw/http image_filter/)
 	->write_file_expand('nginx.conf', <<'EOF');
@@ -382,19 +385,4 @@ sub format_supported {
 	my $r = http_get($file);
 
 	return !($r =~ qr/415 Unsupported/);
-}
-
-sub rosa13_broken_x265 {
-	open(my $fh, '<', '/etc/os-release') or return 0;
-	my $data = do { local $/; <$fh> };
-	close($fh);
-
-	my $id = ($data =~ /^ID=(\w+)/m) ? $1 : '';
-	my $version = ($data =~ /^VERSION_ID=(\S+)/m) ? $1 : '';
-
-	if ($id ne 'rosa' || $version ne 13) {
-		return 0;
-	}
-
-	return (-e '/usr/lib64/libx265.so.212') ? 1 : 0;
 }

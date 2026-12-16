@@ -15,6 +15,7 @@ BEGIN { use FindBin; chdir($FindBin::Bin); }
 
 use lib 'lib';
 use Test::Nginx qw/:DEFAULT http_content/;
+use Test::Utils qw/rosa13_broken_x265 ubuntu24_broken_libheif/;
 
 ###############################################################################
 
@@ -218,9 +219,12 @@ $t->run();
 
 my @formats = (qw/jpeg gif png webp avif heic/);
 
-my $avif_supported = format_supported('/check_format/img.avif');
+my $broken_libheif = ubuntu24_broken_libheif();
 
-my $heic_supported = !rosa13_broken_x265()
+my $avif_supported = !$broken_libheif
+	&& format_supported('/check_format/img.avif');
+
+my $heic_supported = !$broken_libheif && !rosa13_broken_x265()
 	&& format_supported('/check_format/img.heic');
 
 ###############################################################################
@@ -320,19 +324,3 @@ sub format_supported {
 	my $r = http_get($file);
 	return !($r =~ qr/415 Unsupported/);
 }
-
-sub rosa13_broken_x265 {
-	open(my $fh, '<', '/etc/os-release') or return 0;
-	my $data = do { local $/; <$fh> };
-	close($fh);
-
-	my $id = ($data =~ /^ID=(\w+)/m) ? $1 : '';
-	my $version = ($data =~ /^VERSION_ID=(\S+)/m) ? $1 : '';
-
-	if ($id ne 'rosa' || $version ne 13) {
-		return 0;
-	}
-
-	return (-e '/usr/lib64/libx265.so.212') ? 1 : 0;
-}
-

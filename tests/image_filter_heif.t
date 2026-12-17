@@ -25,11 +25,12 @@ select STDOUT; $| = 1;
 eval { require GD; };
 plan(skip_all => 'GD not installed') if $@;
 
-plan(skip_all => 'libheif is broken on Ubuntu 24.04')
-	if ubuntu24_broken_libheif();
+my $t = Test::Nginx->new()->has(qw/http image_filter/);
 
-my $t = Test::Nginx->new()->has(qw/http image_filter/)
-	->write_file_expand('nginx.conf', <<'EOF');
+plan(skip_all => 'libheif is broken on Ubuntu 24.04')
+	if ubuntu24_broken_libheif($t);
+
+$t->write_file_expand('nginx.conf', <<'EOF');
 
 %%TEST_GLOBALS%%
 

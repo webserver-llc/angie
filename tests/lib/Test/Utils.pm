@@ -538,6 +538,8 @@ sub rosa13_broken_x265 {
 }
 
 sub ubuntu24_broken_libheif {
+	my ($t) = @_;
+
 	# the 1.17.6 release itself is fine, only its Ubuntu 24.04 backports
 	# listed here crash worker processes when handling AVIF/HEIC images
 
@@ -546,32 +548,48 @@ sub ubuntu24_broken_libheif {
 	return 0 if os_release_field('ID') ne 'ubuntu';
 	return 0 if os_release_field('VERSION_ID') ne '24.04';
 
-	my ($libheif) = `ldd $Test::Nginx::NGINX 2>/dev/null`
-		=~ m{^\s*libheif\.so\.\S+\s+=>\s+(/\S+)}m;
+	# libheif may be linked against the main binary or, when the image
+	# filter module is built dynamically, against the module binary, so
+	# check both
 
-	# no libheif around
-	return 0 if !defined $libheif;
+	my $globals = $t->test_globals();
 
-	# ldd may resolve the library through the /lib symlink (usrmerge), while
-	# the dpkg database only knows files by their real path
-	$libheif = abs_path($libheif) || $libheif;
+	my @binaries = ($Test::Nginx::NGINX);
+	my %seen;
 
-	# keep the ":arch" qualifier, if present, to query the very instance
-	# of the package owning that library (dpkg -W prints every matching
-	# architecture otherwise)
-	my ($package) = `dpkg -S $libheif 2>/dev/null` =~ /^(\S+):/m;
+	while ($globals =~ /load_module\s+(?:'([^']+)'|"([^"]+)"|([^;"\s]+))/g) {
+		my $module = defined $1 ? $1 : defined $2 ? $2 : $3;
+		push @binaries, $module if !$seen{$module}++;
+	}
 
-	# the library is not owned by a system package, e.g. the binary was
-	# linked with a custom one (--with-ld-opt=-Wl,-rpath,...), whose
-	# version can't be determined
-	return 0 if !defined $package;
+	foreach my $binary (@binaries) {
+		my ($libheif) = `ldd $binary 2>/dev/null`
+			=~ m{^\s*libheif\.so\.\S+\s+=>\s+(/\S+)}m;
 
-	my ($libversion) = `dpkg-query -W -f='\${Version}\\n' $package 2>/dev/null`
-		=~ /^(\S+)/;
+		next if !defined $libheif;
 
-	return 0 if !defined $libversion;
+		# ldd may resolve the library through the /lib symlink (usrmerge),
+		# while the dpkg database only knows files by their real path
+		$libheif = abs_path($libheif) || $libheif;
 
-	return 1 if grep { $_ eq $libversion } @broken;
+		# keep the ":arch" qualifier, if present, to query the very instance
+		# of the package owning the library (dpkg -W prints every matching
+		# architecture otherwise)
+		my ($package) = `dpkg -S $libheif 2>/dev/null` =~ /^(\S+):/m;
+
+		# the library is not owned by a system package, e.g. it was linked
+		# with a custom one (--with-ld-opt=-Wl,-rpath,...), whose version
+		# can't be determined
+		next if !defined $package;
+
+		my ($libversion) = `dpkg-query -W -f='\${Version}\\n' $package 2>/dev/null`
+			=~ /^(\S+)/;
+
+		next if !defined $libversion;
+
+		return 1 if grep { $_ eq $libversion } @broken;
+	}
+
 	return 0;
 }
 

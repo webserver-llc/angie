@@ -219,7 +219,7 @@ $t->run();
 
 my @formats = (qw/jpeg gif png webp avif heic/);
 
-my $broken_libheif = ubuntu24_broken_libheif();
+my $broken_libheif = ubuntu24_broken_libheif($t);
 
 my $avif_supported = !$broken_libheif
 	&& format_supported('/check_format/img.avif');

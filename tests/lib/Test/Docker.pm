@@ -195,7 +195,12 @@ sub start_containers {
 	die 'invalid TEST_ANGIE_DOCKER_JOBS'
 		unless $jobs =~ /^\d+$/ && $jobs > 0;
 
-	my @containers;
+	# With rootless podman, networking of every container is set up by
+	# pasta, which can abort with transient errors such as "netlink:
+	# Unexpected sequence number" when many containers are started at
+	# once, so containers are created and started by a few parallel
+	# jobs, and failed container starts are retried
+
 	for (my $first = 1; $first <= $count; $first += $jobs) {
 		my $last = $first + $jobs - 1;
 		$last = $count if $last > $count;
@@ -204,8 +209,6 @@ sub start_containers {
 		for my $idx ($first .. $last) {
 			my $container = "whoami-$id-$idx";
 
-			push @containers, $container;
-
 			# With Podman, containers need to be in bridge mode in order
 			# to be subsequently connected to various networks.
 
@@ -213,7 +216,9 @@ sub start_containers {
 				. " --name $container --network bridge"
 				. " $registry/traefik/whoami";
 
-			note("create $container_engine container $container"
+			my $start_cmd = "$container_engine start $container";
+
+			note("create and start $container_engine container $container"
 				. " ($idx of $count)");
 
 			my $pid = fork();
@@ -231,26 +236,45 @@ sub start_containers {
 						or _exit(1);
 				}
 
-				_exit(0);
+				for my $attempt (1 .. 3) {
+					_exit(0)
+						if system($start_cmd . ' 1>/dev/null') == 0;
+
+					last if $attempt == 3;
+
+					select undef, undef, undef, 1;
+				}
+
+				_exit(2);
 			}
 
 			push @pids, [$pid, $container];
 		}
 
-		my @failed;
+		my (@broken, @stopped);
 		foreach my $job (@pids) {
 			waitpid($job->[0], 0);
-			push @failed, $job->[1] if $? != 0;
+			next if $? == 0;
+
+			$? >> 8 == 2
+				? push @stopped, $job->[1]
+				: push @broken, $job->[1];
 		}
-		die "cannot create or connect $container_engine container @failed"
-			if @failed;
+
+		my ($broken_msg, $stopped_msg);
+
+		$stopped_msg = "cannot start $container_engine container @stopped"
+			if @stopped;
+
+		if (@broken) {
+			$broken_msg =
+				"cannot create or connect $container_engine container @broken";
+			$broken_msg .= '; ' . $stopped_msg if $stopped_msg;
+		}
+
+		$broken_msg  && die $broken_msg;
+		$stopped_msg && die $stopped_msg;
 	}
-
-	my $start_cmd = "$container_engine start " . join(' ', @containers);
-	note("start $container_engine containers:\n$start_cmd");
-
-	system($start_cmd . ' 1>/dev/null') == 0
-		or die "cannot start $container_engine containers";
 }
 
 sub stop_containers {

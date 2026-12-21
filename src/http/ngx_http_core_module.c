@@ -1661,8 +1661,11 @@ ngx_http_core_find_location(ngx_http_request_t *r)
                            "test location: \"%V\"", &(*locp)->name);
 
             vv = ngx_http_get_flushed_variable(r, (*locp)->predicate - 1);
+            if (vv == NULL) {
+                return NGX_ERROR;
+            }
 
-            if (vv && vv->len && (vv->len != 1 || vv->data[0] != '0')) {
+            if (vv->len && (vv->len != 1 || vv->data[0] != '0')) {
                 r->loc_conf = (*locp)->conf->loc_conf;
 
                 /* look up nested locations */

@@ -21,6 +21,9 @@
 #define NGX_PROXY_PROTOCOL_TYPE_STREAM             0x01
 #define NGX_PROXY_PROTOCOL_TYPE_DGRAM              0x02
 
+#define NGX_PROXY_PROTOCOL_CMD_LOCAL                0x0
+#define NGX_PROXY_PROTOCOL_CMD_PROXY                0x1
+
 /* TLV types */
 #define NGX_PROXY_PROTOCOL_V2_TYPE_ALPN            0x01
 #define NGX_PROXY_PROTOCOL_V2_TYPE_AUTHORITY       0x02
@@ -444,7 +447,7 @@ ngx_proxy_protocol_v2_read(ngx_connection_t *c, u_char *buf, u_char *last)
     command = header->version_command & 0x0f;
 
     /* only PROXY is supported */
-    if (command != 1) {
+    if (command != NGX_PROXY_PROTOCOL_CMD_PROXY) {
         ngx_log_debug1(NGX_LOG_DEBUG_CORE, c->log, 0,
                        "PROXY protocol v2 unsupported command %ui", command);
         return end;
@@ -453,7 +456,7 @@ ngx_proxy_protocol_v2_read(ngx_connection_t *c, u_char *buf, u_char *last)
     transport = header->family_transport & 0x0f;
 
     /* only STREAM is supported */
-    if (transport != 1) {
+    if (transport != NGX_PROXY_PROTOCOL_TYPE_STREAM) {
         ngx_log_debug1(NGX_LOG_DEBUG_CORE, c->log, 0,
                        "PROXY protocol v2 unsupported transport %ui",
                        transport);

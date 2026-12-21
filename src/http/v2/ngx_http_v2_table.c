@@ -10,9 +10,6 @@
 #include <ngx_http.h>
 
 
-#define NGX_HTTP_V2_TABLE_SIZE  4096
-
-
 static ngx_int_t ngx_http_v2_table_account(ngx_http_v2_connection_t *h2c,
     size_t size);
 
@@ -199,8 +196,6 @@ ngx_http_v2_add_header(ngx_http_v2_connection_t *h2c,
 
     if (h2c->hpack.entries == NULL) {
         h2c->hpack.allocated = 64;
-        h2c->hpack.size = NGX_HTTP_V2_TABLE_SIZE;
-        h2c->hpack.free = NGX_HTTP_V2_TABLE_SIZE;
 
         h2c->hpack.entries = ngx_palloc(h2c->connection->pool,
                                         sizeof(ngx_http_v2_header_t *)
@@ -210,7 +205,7 @@ ngx_http_v2_add_header(ngx_http_v2_connection_t *h2c,
         }
 
         h2c->hpack.storage = ngx_palloc(h2c->connection->pool,
-                                        h2c->hpack.free);
+                                        NGX_HTTP_V2_TABLE_SIZE);
         if (h2c->hpack.storage == NULL) {
             return NGX_ERROR;
         }

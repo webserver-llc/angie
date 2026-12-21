@@ -11,6 +11,8 @@
 #include <ngx_config.h>
 #include <ngx_core.h>
 
+#define ngx_data_new_item  ngx_angie_data_new_item
+
 
 typedef struct ngx_data_item_s  ngx_data_item_t;
 
@@ -44,7 +46,7 @@ struct ngx_data_item_s {
 };
 
 
-ngx_data_item_t *ngx_data_new_item(ngx_pool_t *pool, ngx_uint_t type);
+ngx_data_item_t *ngx_angie_data_new_item(ngx_pool_t *pool, ngx_uint_t type);
 ngx_data_item_t *ngx_data_new_container(ngx_pool_t *pool, ngx_uint_t type);
 
 ngx_int_t ngx_data_object_add(ngx_data_item_t *obj, ngx_data_item_t *name,

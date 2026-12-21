@@ -7,6 +7,8 @@
 #include <ngx_config.h>
 #include <ngx_core.h>
 #include <ngx_docker.h>
+#include <ngx_angie_data.h>
+#include <ngx_angie_json.h>
 
 
 #define ngx_docker_upstream_type(u)                                           \

@@ -6,6 +6,7 @@
 
 #include <ngx_config.h>
 #include <ngx_core.h>
+#include <ngx_angie_data.h>
 
 
 typedef struct {
@@ -42,7 +43,7 @@ ngx_data_new_container(ngx_pool_t *pool, ngx_uint_t type)
 
 
 ngx_data_item_t *
-ngx_data_new_item(ngx_pool_t *pool, ngx_uint_t type)
+ngx_angie_data_new_item(ngx_pool_t *pool, ngx_uint_t type)
 {
     ngx_data_item_t  *item;
 
@@ -186,7 +187,7 @@ ngx_data_object_add_const_str(ngx_data_item_t *obj, ngx_str_t *name,
 {
     ngx_data_item_t  *str;
 
-    str = ngx_data_new_item(pool, NGX_DATA_STRING_TYPE);
+    str = ngx_angie_data_new_item(pool, NGX_DATA_STRING_TYPE);
     if (str == NULL) {
         return NGX_ERROR;
     }
@@ -221,7 +222,7 @@ ngx_data_new_integer(int64_t value, ngx_pool_t *pool)
 {
     ngx_data_item_t  *item;
 
-    item = ngx_data_new_item(pool, NGX_DATA_INTEGER_TYPE);
+    item = ngx_angie_data_new_item(pool, NGX_DATA_INTEGER_TYPE);
     if (item == NULL) {
         return NULL;
     }
@@ -237,7 +238,7 @@ ngx_data_new_fractional(double value, ngx_pool_t *pool)
 {
     ngx_data_item_t  *item;
 
-    item = ngx_data_new_item(pool, NGX_DATA_FRACTIONAL_TYPE);
+    item = ngx_angie_data_new_item(pool, NGX_DATA_FRACTIONAL_TYPE);
     if (item == NULL) {
         return NULL;
     }
@@ -264,8 +265,8 @@ ngx_data_new_string(ngx_str_t *value, ngx_pool_t *pool)
 
     is_long = (value->len > NGX_DATA_MAX_STR);
 
-    item = ngx_data_new_item(pool, is_long ? NGX_DATA_STRING_TYPE
-                                           : NGX_DATA_STR_TYPE);
+    item = ngx_angie_data_new_item(pool, is_long ? NGX_DATA_STRING_TYPE
+                                                 : NGX_DATA_STR_TYPE);
     if (item == NULL) {
         return NULL;
     }
@@ -292,7 +293,7 @@ ngx_data_new_boolean(ngx_uint_t value, ngx_pool_t *pool)
 {
     ngx_data_item_t  *item;
 
-    item = ngx_data_new_item(pool, NGX_DATA_BOOLEAN_TYPE);
+    item = ngx_angie_data_new_item(pool, NGX_DATA_BOOLEAN_TYPE);
     if (item == NULL) {
         return NULL;
     }

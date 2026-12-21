@@ -8,6 +8,7 @@
 #include <ngx_core.h>
 #include <ngx_stream.h>
 #include <float.h>
+#include <ngx_angie_data.h>
 
 
 #define NGX_STREAM_METRIC_PTR_SIZE   8

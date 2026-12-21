@@ -7,7 +7,8 @@
 #include <ngx_config.h>
 #include <ngx_core.h>
 #include <math.h>
-
+#include <ngx_angie_data.h>
+#include <ngx_angie_json.h>
 
 #define NGX_JSON_MAX_NUMBER_LEN  NGX_INT64_LEN
 
@@ -89,7 +90,7 @@ ngx_json_parse_first_object(u_char *start, u_char *end, u_char **last,
 
 
 ngx_data_item_t *
-ngx_json_parse(u_char *start, u_char *end, ngx_pool_t *pool,
+ngx_angie_json_parse(u_char *start, u_char *end, ngx_pool_t *pool,
     ngx_json_parse_error_t *error)
 {
     u_char           *last;
@@ -894,7 +895,8 @@ ngx_json_indentation(u_char *p, uint32_t level)
 
 
 ngx_buf_t *
-ngx_json_render(ngx_pool_t *pool, ngx_data_item_t *item, ngx_uint_t is_pretty)
+ngx_angie_json_render(ngx_pool_t *pool, ngx_data_item_t *item,
+    ngx_uint_t is_pretty)
 {
     size_t              len;
     u_char             *p;

@@ -7,6 +7,7 @@
 #include <ngx_config.h>
 #include <ngx_core.h>
 #include <ngx_event.h>
+#include <ngx_angie_data.h>
 
 
 static ngx_int_t ngx_api_generic_iter(ngx_api_iter_ctx_t *ictx,

@@ -9,6 +9,8 @@
 #include <ngx_http.h>
 #include <ngx_fiber.h>
 
+#include <ngx_angie_data.h>
+#include <ngx_angie_json.h>
 #include <ngx_acme.h>
 
 /* Some timeout constants */

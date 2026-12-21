@@ -11,6 +11,7 @@
 #if (NGX_PCRE)
 #include <ngx_regex.h>
 #endif
+#include <ngx_angie_json.h>
 
 
 typedef enum {

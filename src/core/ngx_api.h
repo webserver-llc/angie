@@ -15,6 +15,7 @@
 #define NGX_API_NOT_FOUND       1
 
 
+typedef struct ngx_data_item_s  ngx_data_item_t;
 typedef struct ngx_api_ctx_s    ngx_api_ctx_t;
 typedef struct ngx_api_entry_s  ngx_api_entry_t;
 

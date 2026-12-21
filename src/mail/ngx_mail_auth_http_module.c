@@ -68,6 +68,7 @@ static void ngx_mail_auth_http_ignore_status_line(ngx_mail_session_t *s,
 static void ngx_mail_auth_http_process_headers(ngx_mail_session_t *s,
     ngx_mail_auth_http_ctx_t *ctx);
 static void ngx_mail_auth_sleep_handler(ngx_event_t *rev);
+static void ngx_mail_auth_sleep_block_write(ngx_event_t *wev);
 static void ngx_mail_auth_send_error(ngx_mail_session_t *s);
 static ngx_int_t ngx_mail_auth_http_parse_header_line(ngx_mail_session_t *s,
     ngx_mail_auth_http_ctx_t *ctx);
@@ -787,6 +788,7 @@ ngx_mail_auth_http_process_headers(ngx_mail_session_t *s,
                 ngx_add_timer(s->connection->read, (ngx_msec_t) (timer * 1000));
 
                 s->connection->read->handler = ngx_mail_auth_sleep_handler;
+                s->connection->write->handler = ngx_mail_auth_sleep_block_write;
 
                 return;
             }
@@ -804,6 +806,7 @@ ngx_mail_auth_http_process_headers(ngx_mail_session_t *s,
                 ngx_add_timer(s->connection->read, (ngx_msec_t) (timer * 1000));
 
                 s->connection->read->handler = ngx_mail_auth_sleep_handler;
+                s->connection->write->handler = ngx_mail_auth_sleep_block_write;
 
                 return;
             }
@@ -945,6 +948,22 @@ ngx_mail_auth_sleep_handler(ngx_event_t *rev)
 
 
 static void
+ngx_mail_auth_sleep_block_write(ngx_event_t *wev)
+{
+    ngx_connection_t  *c;
+
+    ngx_log_debug0(NGX_LOG_DEBUG_MAIL, wev->log, 0,
+                   "mail auth sleep block write");
+
+    c = wev->data;
+
+    if (ngx_handle_write_event(wev, 0) != NGX_OK) {
+        ngx_mail_close_connection(c);
+    }
+}
+
+
+static void
 ngx_mail_auth_send_error(ngx_mail_session_t *s)
 {
     ngx_event_t               *rev;
@@ -957,6 +976,7 @@ ngx_mail_auth_send_error(ngx_mail_session_t *s)
     cscf = ngx_mail_get_module_srv_conf(s, ngx_mail_core_module);
 
     rev->handler = cscf->protocol->auth_state;
+    c->write->handler = ngx_mail_send;
 
     s->auth_method = NGX_MAIL_AUTH_PLAIN;
 

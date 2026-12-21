@@ -9,6 +9,19 @@
 
 <change type="bugfix">
 <para lang="ru">
+в модуле mail закрытие SSL-соединения могло задерживаться значением
+директивы "timeout" вместо таймаута SSL shutdown.
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+in the mail module, closing the connection over SSL could be delayed by
+the "timeout" value instead of the SSL shutdown timeout.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 в модуле mail при неудачной аутентификации сообщение об ошибке могло быть
 отправлено клиенту раньше истечения задержки "Auth-Wait".
 Спасибо Андрею Кувшинову за сообщение об ошибке.

@@ -1564,10 +1564,10 @@ ngx_http_update_location_config(ngx_http_request_t *r)
 
 
 /*
- * NGX_OK       - exact or regex match
+ * NGX_OK       - exact, regex or predicate match
  * NGX_DONE     - auto redirect
  * NGX_AGAIN    - inclusive match
- * NGX_ERROR    - regex error
+ * NGX_ERROR    - regex or predicate error
  * NGX_DECLINED - no match
  */
 
@@ -1575,18 +1575,18 @@ static ngx_int_t
 ngx_http_core_find_location(ngx_http_request_t *r)
 {
     ngx_int_t                    rc;
-    ngx_http_core_loc_t         *loc;
+    ngx_uint_t                   noregex;
+    ngx_http_core_loc_t         *loc, **locp;
 #if (NGX_HTTP_CLIENT)
     ngx_http_core_srv_conf_t    *cscf;
 #endif
     ngx_http_core_loc_conf_t    *pclcf;
+    ngx_http_variable_value_t   *vv;
 #if (NGX_PCRE)
     ngx_int_t                    n;
-    ngx_uint_t                   noregex;
-    ngx_http_core_loc_t       **locp;
+#endif
 
     noregex = 0;
-#endif
 
 #if (NGX_HTTP_CLIENT)
     cscf = ngx_http_get_module_srv_conf(r, ngx_http_core_module);
@@ -1610,9 +1610,7 @@ ngx_http_core_find_location(ngx_http_request_t *r)
 
     if (rc == NGX_AGAIN) {
 
-#if (NGX_PCRE)
         noregex = loc->noregex;
-#endif
 
         /* look up nested locations */
 
@@ -1654,6 +1652,27 @@ ngx_http_core_find_location(ngx_http_request_t *r)
         }
     }
 #endif
+
+    if (noregex == 0 && pclcf->predicate_locations) {
+
+        for (locp = pclcf->predicate_locations; *locp; locp++) {
+
+            ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                           "test location: \"%V\"", &(*locp)->name);
+
+            vv = ngx_http_get_flushed_variable(r, (*locp)->predicate - 1);
+
+            if (vv && vv->len && (vv->len != 1 || vv->data[0] != '0')) {
+                r->loc_conf = (*locp)->conf->loc_conf;
+
+                /* look up nested locations */
+
+                rc = ngx_http_core_find_location(r);
+
+                return (rc == NGX_ERROR || rc == NGX_DONE) ? rc : NGX_OK;
+            }
+        }
+    }
 
     return rc;
 }
@@ -3423,7 +3442,8 @@ ngx_http_core_location(ngx_conf_t *cf, ngx_command_t *cmd, void *dummy)
 {
     char                      *rv;
     size_t                     mod;
-    ngx_str_t                 *value;
+    ngx_str_t                 *value, name;
+    ngx_int_t                  index;
     ngx_uint_t                 i, caseless, regex;
     ngx_conf_t                 save;
     ngx_http_module_t         *module;
@@ -3512,6 +3532,21 @@ ngx_http_core_location(ngx_conf_t *cf, ngx_command_t *cmd, void *dummy)
             mod = 1 + caseless;
             break;
 
+        case '$':
+            mod = 1;
+
+            name = locp->name;
+            name.len--;
+            name.data++;
+
+            index = ngx_http_get_variable_index(cf, &name);
+            if (index == NGX_ERROR) {
+                return NGX_CONF_ERROR;
+            }
+
+            locp->predicate = index + 1;
+            break;
+
         case '@':
             locp->named = 1;
             /* fall through */
@@ -3585,6 +3620,7 @@ ngx_http_core_location(ngx_conf_t *cf, ngx_command_t *cmd, void *dummy)
     clcf->exact_match = loc.exact_match;
     clcf->noregex = loc.noregex;
     clcf->combined = loc.next;
+    clcf->predicate = loc.predicate;
 
     if (ngx_http_add_location(cf, &pclcf->locations, clcf) != NGX_OK) {
         return NGX_CONF_ERROR;
@@ -3660,6 +3696,7 @@ ngx_http_core_nested_location(ngx_conf_t *cf, ngx_http_core_loc_conf_t *pclcf,
     ploc.next = pclcf->combined;
     ploc.named = pclcf->named;
     ploc.exact_match = pclcf->exact_match;
+    ploc.predicate = pclcf->predicate;
 
     plocp = &ploc;
 
@@ -3692,6 +3729,10 @@ ngx_http_core_nested_location(ngx_conf_t *cf, ngx_http_core_loc_conf_t *pclcf,
         }
 
         if (!named_or_exact && !outside) {
+            return NGX_OK;
+        }
+
+        if (plocp->predicate || loc->predicate) {
             return NGX_OK;
         }
 
@@ -4096,6 +4137,7 @@ ngx_http_core_create_loc_conf(ngx_conf_t *cf)
      *     clcf->error_pages = NULL;
      *     clcf->client_body_path = NULL;
      *     clcf->regex = NULL;
+     *     clcf->predicate = 0;
      *     clcf->exact_match = 0;
      *     clcf->auto_redirect = 0;
      *     clcf->alias = 0;
@@ -5136,12 +5178,16 @@ ngx_http_core_root(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
     ngx_memzero(&sc, sizeof(ngx_http_script_compile_t));
     sc.variables = n;
 
+    if (alias
+        && (clcf->predicate
 #if (NGX_PCRE)
-    if (alias && clcf->regex) {
+            || clcf->regex
+#endif
+           ))
+    {
         clcf->alias = NGX_MAX_SIZE_T_VALUE;
         n = 1;
     }
-#endif
 
     if (n) {
         sc.cf = cf;

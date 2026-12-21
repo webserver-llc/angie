@@ -802,8 +802,8 @@ static ngx_int_t
 ngx_http_init_locations(ngx_conf_t *cf, ngx_http_core_srv_conf_t *cscf,
     ngx_http_core_loc_conf_t *pclcf)
 {
-    ngx_uint_t                   n;
-    ngx_queue_t                 *q, *locations, *named, tail;
+    ngx_uint_t                   n, p;
+    ngx_queue_t                 *q, *locations, *named, *predicate, tail;
     ngx_http_core_loc_t        **locp, *loc;
     ngx_http_location_queue_t   *lq;
 #if (NGX_PCRE)
@@ -825,6 +825,8 @@ ngx_http_init_locations(ngx_conf_t *cf, ngx_http_core_srv_conf_t *cscf,
     regex = NULL;
     r = 0;
 #endif
+    predicate = NULL;
+    p = 0;
 
     for (q = ngx_queue_head(locations);
          q != ngx_queue_sentinel(locations);
@@ -853,6 +855,16 @@ ngx_http_init_locations(ngx_conf_t *cf, ngx_http_core_srv_conf_t *cscf,
         }
 
 #endif
+
+        if (loc->predicate) {
+            p++;
+
+            if (predicate == NULL) {
+                predicate = q;
+            }
+
+            continue;
+        }
 
         if (loc->named) {
             n++;
@@ -895,6 +907,29 @@ ngx_http_init_locations(ngx_conf_t *cf, ngx_http_core_srv_conf_t *cscf,
         ngx_queue_split(locations, named, &tail);
     }
 
+    if (predicate) {
+        locp = ngx_palloc(cf->pool,
+                           (p + 1) * sizeof(ngx_http_core_loc_t *));
+        if (locp == NULL) {
+            return NGX_ERROR;
+        }
+
+        pclcf->predicate_locations = locp;
+
+        for (q = predicate;
+             q != ngx_queue_sentinel(locations);
+             q = ngx_queue_next(q))
+        {
+            lq = (ngx_http_location_queue_t *) q;
+
+            *(locp++) = lq->exact;
+        }
+
+        *locp = NULL;
+
+        ngx_queue_split(locations, predicate, &tail);
+    }
+
 #if (NGX_PCRE)
 
     if (regex) {
@@ -931,8 +966,18 @@ ngx_http_init_static_location_trees(ngx_conf_t *cf,
     ngx_http_core_loc_conf_t *pclcf)
 {
     ngx_queue_t                *q, *locations;
-    ngx_http_core_loc_t        *loc;
+    ngx_http_core_loc_t        *loc, **locp;
     ngx_http_location_queue_t  *lq;
+
+    if (pclcf->predicate_locations) {
+        for (locp = pclcf->predicate_locations; *locp; locp++) {
+            if (ngx_http_init_static_location_trees(cf, (*locp)->conf)
+                != NGX_OK)
+            {
+                return NGX_ERROR;
+            }
+        }
+    }
 
     locations = pclcf->locations;
 
@@ -1005,6 +1050,7 @@ ngx_http_add_location(ngx_conf_t *cf, ngx_queue_t **locations,
     loc->noregex = clcf->noregex;
     loc->conf = clcf;
     loc->next = clcf->combined;
+    loc->predicate = clcf->predicate;
 
     do {
         lq = ngx_palloc(cf->temp_pool, sizeof(ngx_http_location_queue_t));
@@ -1016,7 +1062,7 @@ ngx_http_add_location(ngx_conf_t *cf, ngx_queue_t **locations,
 #if (NGX_PCRE)
             || loc->regex
 #endif
-            || loc->named || loc->conf->noname)
+            || loc->predicate || loc->named || loc->conf->noname)
         {
             lq->exact = loc;
             lq->inclusive = NULL;
@@ -1033,6 +1079,16 @@ ngx_http_add_location(ngx_conf_t *cf, ngx_queue_t **locations,
         ngx_queue_init(&lq->list);
 
         ngx_queue_insert_tail(*locations, &lq->queue);
+
+#if 0
+        /*
+         * The following nginx commit was not merged:
+         *      Location header escaping in redirects (ticket #882).
+         */
+        if (ngx_http_escape_location_name(cf, clcf) != NGX_OK) {
+            return NGX_ERROR;
+        }
+#endif
 
         loc = loc->next;
     } while (loc != NULL);
@@ -1081,6 +1137,21 @@ ngx_http_cmp_locations(const ngx_queue_t *one, const ngx_queue_t *two)
 
     if (first->named && second->named) {
         return ngx_strcmp(first->name.data, second->name.data);
+    }
+
+    if (first->predicate && !second->predicate) {
+        /* shift predicate locations to the end */
+        return 1;
+    }
+
+    if (!first->predicate && second->predicate) {
+        /* shift predicate locations to the end */
+        return -1;
+    }
+
+    if (first->predicate || second->predicate) {
+        /* do not sort the predicate locations */
+        return 0;
     }
 
 #if (NGX_PCRE)

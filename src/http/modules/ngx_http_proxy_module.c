@@ -5040,6 +5040,7 @@ ngx_http_proxy_pass(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
         || clcf->regex
 #endif
         || clcf->noname
+        || clcf->predicate
         || clcf->combined != NULL)
     {
         if (plcf->vars.uri.len) {
@@ -5048,6 +5049,7 @@ ngx_http_proxy_pass(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
                                "a location specified with a regex, "
                                "inside a named location, "
                                "inside a combined location, "
+                               "inside a predicate location, "
                                "inside an \"if\" statement, "
                                "or inside a \"limit_except\" block");
             return NGX_CONF_ERROR;

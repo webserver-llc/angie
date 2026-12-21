@@ -9,6 +9,25 @@
 
 <change type="bugfix">
 <para lang="ru">
+при обработке HTTP/2-заголовков закрытого потока (например,
+отклонённого или сброшенного) соединение могло закрываться с ошибкой
+вместо пропуска оставшихся заголовков; кроме того, размеры пропускаемых
+заголовков могли учитываться некорректно относительно лимита
+"large_client_header_buffers".
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when processing HTTP/2 headers of a closed stream (for example, a stream
+that was refused or reset), the connection could be closed with an error
+instead of the rest of the headers being skipped; also, the sizes of
+skipped headers could be accounted for incorrectly against the
+"large_client_header_buffers" limit.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 при обработке HTTP/2-запросов обновление размера динамической таблицы
 HPACK, полученное от клиента до добавления в таблицу первой записи,
 игнорировалось; размер динамической таблицы HPACK мог превышать

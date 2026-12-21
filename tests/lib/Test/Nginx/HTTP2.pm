@@ -279,6 +279,51 @@ done:
 	return $self->{last_stream};
 }
 
+# performs a request and returns the ":status" of the response
+
+sub request_status {
+	my ($self, $uri) = @_;
+
+	my $sid = $self->new_stream($uri || {});
+	my $frames = $self->read(all => [{ sid => $sid, fin => 1 }]);
+
+	my ($frame) = grep {
+		$_->{type} eq "HEADERS" && $_->{sid} == $sid
+	} @$frames;
+
+	return undef unless $frame;
+	return $frame->{headers}->{':status'};
+}
+
+# waits for a RST_STREAM frame and returns its error code,
+# optionally restricted to the given stream
+
+sub rst_code {
+	my ($self, $sid) = @_;
+
+	my $frames = $self->read(all => [{ type => 'RST_STREAM' }]);
+
+	my ($frame) = grep {
+		$_->{type} eq "RST_STREAM" && (!defined $sid || $_->{sid} == $sid)
+	} @$frames;
+
+	return undef unless $frame;
+	return $frame->{code};
+}
+
+# waits for a GOAWAY frame and returns its error code
+
+sub goaway_code {
+	my ($self) = @_;
+
+	my $frames = $self->read(all => [{ type => 'GOAWAY' }]);
+
+	my ($frame) = grep { $_->{type} eq "GOAWAY" } @$frames;
+
+	return undef unless $frame;
+	return $frame->{code};
+}
+
 sub read {
 	my ($self, %extra) = @_;
 	my (@got);

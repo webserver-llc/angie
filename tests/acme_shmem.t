@@ -38,10 +38,9 @@ my $t = Test::Nginx->new()->has(qw/acme/)->skip_api_check()->plan(6);
 
 my $d = $t->testdir();
 
-my $acme_port = port(8901);
-my $challenge_port = port(8902);
-my $dns_port = port(8903, udp => 1);
-my $web_port = port(8904);
+my $acme_port = port(8901);          # the fake ACME server
+my $challenge_port = port(8902);     # the HTTP-01 challenge probe target
+my $dns_port = port(8903, udp => 1); # the DNS-01 TXT record probe target
 
 my $fill_token = 'A' x 60;
 my $dns_token = 'B' x 104;    # 60 + 1 + 43 == fill key authorization length
@@ -71,16 +70,16 @@ events {
 http {
     %%TEST_GLOBALS_HTTP%%
 
-    acme_http_port $challenge_port;
-    acme_dns_port 127.0.0.1:$dns_port;
+    acme_http_port %%PORT_8902%%;
+    acme_dns_port 127.0.0.1:%%PORT_8903_UDP%%;
 
-    acme_client fill http://127.0.0.1:$acme_port/dir
+    acme_client fill http://127.0.0.1:%%PORT_8901%%/dir
                 challenge=http retry_after_error=off;
-    acme_client dns  http://127.0.0.1:$acme_port/dir
+    acme_client dns  http://127.0.0.1:%%PORT_8901%%/dir
                 challenge=dns retry_after_error=off;
 
     server {
-        listen          127.0.0.1:$web_port;
+        listen          127.0.0.1:%%PORT_8904%%;
         server_name     example.com;
 
         acme            fill;

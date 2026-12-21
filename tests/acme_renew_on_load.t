@@ -98,7 +98,7 @@ http {
     }
 
     server {
-        listen               $ssl_port ssl;
+        listen               %%PORT_8443%% ssl;
         server_name          angie-$client1.com;
 
         ssl_certificate      \$acme_cert_$client1;
@@ -112,7 +112,7 @@ http {
     }
 
     server {
-        listen               $ssl_port ssl;
+        listen               %%PORT_8443%% ssl;
         server_name          angie-$client2.com;
 
         ssl_certificate      \$acme_cert_$client2;

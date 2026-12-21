@@ -609,8 +609,8 @@ $f->{http_end}();
 
 $frames = $f->{http_start}('/SetHost');
 ($frame) = grep { $_->{type} eq "HEADERS" } @$frames;
-ok(!$frame->{headers}{':authority'}, 'set host - authority');
-is($frame->{headers}{'host'}, 'custom', 'set host - host');
+is($frame->{headers}{':authority'}, 'custom', 'set host - authority');
+is($frame->{headers}{'host'}, undef, 'set host - host');
 $f->{data}('Hello');
 $f->{http_end}();
 

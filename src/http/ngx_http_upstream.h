@@ -88,6 +88,9 @@ typedef struct {
 #endif
 
     ngx_str_t                       *peer;
+
+    NGX_COMPAT_BEGIN(2)
+    NGX_COMPAT_END
 } ngx_http_upstream_state_t;
 
 

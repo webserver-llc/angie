@@ -9,6 +9,19 @@
 
 <change type="bugfix">
 <para lang="ru">
+в модуле mail при неудачной аутентификации сообщение об ошибке могло быть
+отправлено клиенту раньше истечения задержки "Auth-Wait".
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+in the mail module, when authentication failed, the error response might
+be sent to the client before the "Auth-Wait" delay expired.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 при обработке HTTP/2-заголовков закрытого потока (например,
 отклонённого или сброшенного) соединение могло закрываться с ошибкой
 вместо пропуска оставшихся заголовков; кроме того, размеры пропускаемых

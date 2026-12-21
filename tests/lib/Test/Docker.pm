@@ -254,12 +254,12 @@ sub start_containers {
 }
 
 sub stop_containers {
-	my ($self) = @_;
+	my ($self, $ignore_errors) = @_;
 
 	my @networks = @{ $self->{networks} };
 
 	foreach my $network (@networks) {
-		$self->_remove_network_containers($network);
+		$self->_remove_network_containers($network, $ignore_errors);
 	}
 
 	# remove stale containers not connected to any network
@@ -292,11 +292,46 @@ sub _remove_network {
 	my $cmd = "$container_engine network rm $network";
 	note("remove $container_engine network:\n$cmd");
 
-	my $error = `$cmd 2>&1 1>/dev/null`;
-	my $exit_code = $?;
-	if (($exit_code >> 8) != 0) {
-		my $msg = "cannot remove $container_engine network $network: $error";
-		$ignore_errors ? diag($msg) : die($msg);
+	my $error = '';
+
+	for (1 .. 5) {
+		$error = `$cmd 2>&1 1>/dev/null`;
+		return 1 if ($? >> 8) == 0;
+
+		# endpoint release may lag behind container removal, in which
+		# case the removal succeeds on a later attempt
+
+		last unless $error =~ /has active endpoints/;
+
+		$self->_disconnect_stale_endpoints($network);
+
+		select undef, undef, undef, 1;
+	}
+
+	my $msg = "cannot remove $container_engine network $network: $error";
+	$ignore_errors ? diag($msg) : die($msg);
+}
+
+sub _disconnect_stale_endpoints {
+	my ($self, $network) = @_;
+
+	my $container_engine = $self->{container_engine};
+
+	my $list_endpoints_cmd = $container_engine
+		. " network inspect $network"
+		. q{ --format '{{range $k, $_ := .Containers}}{{$k}} {{end}}'};
+
+	# the network may report endpoints unowned by any container, such
+	# endpoints are left behind by libnetwork and can only be dropped
+	# with a forced disconnect
+
+	foreach my $endpoint (split ' ', `$list_endpoints_cmd`) {
+		next unless `$container_engine ps -a -q --filter 'id=$endpoint'` eq '';
+
+		my $cmd = "$container_engine network disconnect -f $network $endpoint";
+		note("disconnect stale $container_engine endpoint:\n$cmd");
+
+		system($cmd . ' >/dev/null 2>&1');
 	}
 }
 
@@ -382,9 +417,12 @@ sub get_container_networks {
 sub DESTROY {
 	my ($self) = @_;
 
+	# cleanup commands must not affect the test exit code
+	local $?;
+
 	return unless $self->{_initialized};
 
-	$self->stop_containers();
+	$self->stop_containers(1);
 
 	foreach my $network (@{ $self->{networks} }) {
 		$self->_remove_network($network, 1);

@@ -998,7 +998,7 @@ ngx_mail_auth_send_error(ngx_mail_session_t *s)
 
     ngx_mail_send(c->write);
 
-    if (c->destroyed) {
+    if (c->destroyed || s->quit || rev->handler != cscf->protocol->auth_state) {
         return;
     }
 

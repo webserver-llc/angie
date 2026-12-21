@@ -1468,6 +1468,7 @@ ngx_http_v2_state_header_block(ngx_http_v2_connection_t *h2c, u_char *pos,
 
     if (value == 0) {
         h2c->state.parse_name = 1;
+        h2c->state.header.name.len = 0;
 
     } else if (ngx_http_v2_get_indexed_header(h2c, value, 1) != NGX_OK) {
         return ngx_http_v2_connection_error(h2c, NGX_HTTP_V2_COMP_ERROR);
@@ -1483,7 +1484,7 @@ static u_char *
 ngx_http_v2_state_field_len(ngx_http_v2_connection_t *h2c, u_char *pos,
     u_char *end)
 {
-    size_t                     alloc;
+    size_t                     alloc, skipped_len;
     ngx_int_t                  len;
     ngx_uint_t                 huff;
     ngx_http_core_srv_conf_t  *cscf;
@@ -1546,6 +1547,31 @@ ngx_http_v2_state_field_len(ngx_http_v2_connection_t *h2c, u_char *pos,
     h2c->state.field_rest = len;
 
     if (h2c->state.stream == NULL && !h2c->state.index) {
+        if (h2c->state.parse_name && len == 0) {
+            ngx_log_error(NGX_LOG_INFO, h2c->connection->log, 0,
+                          "client sent zero header name length");
+
+            return ngx_http_v2_connection_error(h2c,
+                                                NGX_HTTP_V2_PROTOCOL_ERROR);
+        }
+
+        skipped_len = (size_t) len;
+
+        if (!h2c->state.parse_name) {
+            skipped_len += h2c->state.header.name.len;
+            h2c->state.header.name.len = 0;
+        }
+
+        if (skipped_len > h2c->state.header_limit) {
+            ngx_log_error(NGX_LOG_INFO, h2c->connection->log, 0,
+                          "client sent too large header");
+
+            return ngx_http_v2_connection_error(h2c,
+                                                NGX_HTTP_V2_ENHANCE_YOUR_CALM);
+        }
+
+        h2c->state.header_limit -= skipped_len;
+
         return ngx_http_v2_state_field_skip(h2c, pos, end);
     }
 
@@ -1688,7 +1714,13 @@ ngx_http_v2_state_field_skip(ngx_http_v2_connection_t *h2c, u_char *pos,
     pos += size;
 
     if (h2c->state.field_rest == 0) {
-        return ngx_http_v2_state_process_header(h2c, pos, end);
+        if (h2c->state.parse_name) {
+            h2c->state.parse_name = 0;
+            return ngx_http_v2_state_field_len(h2c, pos, end);
+        }
+
+        h2c->state.parse_value = 0;
+        return ngx_http_v2_state_header_complete(h2c, pos, end);
     }
 
     if (h2c->state.length) {

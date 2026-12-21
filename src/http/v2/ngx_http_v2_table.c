@@ -128,6 +128,18 @@ ngx_http_v2_get_indexed_header(ngx_http_v2_connection_t *h2c, ngx_uint_t index,
         index = (h2c->hpack.added - index - 1) % h2c->hpack.allocated;
         entry = h2c->hpack.entries[index];
 
+        if (h2c->state.stream == NULL && !h2c->state.index) {
+            h2c->state.header.name.len = entry->name.len;
+            h2c->state.header.name.data = NULL;
+
+            if (!name_only) {
+                h2c->state.header.value.len = entry->value.len;
+                h2c->state.header.value.data = NULL;
+            }
+
+            return NGX_OK;
+        }
+
         p = ngx_pnalloc(h2c->state.pool, entry->name.len + 1);
         if (p == NULL) {
             return NGX_ERROR;

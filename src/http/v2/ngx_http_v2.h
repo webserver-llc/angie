@@ -50,6 +50,7 @@
 #define NGX_HTTP_V2_DEFAULT_WINDOW       65535
 
 #define NGX_HTTP_V2_DEFAULT_WEIGHT       16
+#define NGX_HTTP_V2_TABLE_SIZE           4096
 
 
 typedef struct ngx_http_v2_connection_s   ngx_http_v2_connection_t;

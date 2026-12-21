@@ -246,6 +246,9 @@ ngx_http_v2_init(ngx_event_t *rev)
 
     h2c->frame_size = NGX_HTTP_V2_DEFAULT_FRAME_SIZE;
 
+    h2c->hpack.size = NGX_HTTP_V2_TABLE_SIZE;
+    h2c->hpack.free = NGX_HTTP_V2_TABLE_SIZE;
+
     h2scf = ngx_http_get_module_srv_conf(hc->conf_ctx, ngx_http_v2_module);
 
     h2c->priority_limit = ngx_max(h2scf->concurrent_streams, 100);

@@ -9,6 +9,32 @@
 
 <change type="bugfix">
 <para lang="ru">
+в HTTP/2-модуле при закрытии соединения с активными запросами рабочий
+процесс мог аварийно завершиться.
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+in the HTTP/2 module, when a connection with active requests was being
+closed, a worker process might crash.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+в HTTP/2-модуле при закрытии соединения запросы с кадрами в очереди вывода
+могли не завершаться и зависать до тайм-аута.
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+in the HTTP/2 module, when a connection was being closed, requests with
+queued output might not be terminated and could hang until a timeout.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 в модуле mail закрытие SSL-соединения могло задерживаться значением
 директивы "timeout" вместо таймаута SSL shutdown.
 Спасибо Андрею Кувшинову за сообщение об ошибке.

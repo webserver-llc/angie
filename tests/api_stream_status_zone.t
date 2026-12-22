@@ -617,35 +617,25 @@ sub test_ssl_failed {
 		SSL_hostname => 'localhost', # reject via the normal path, not via no-SNI
 	);
 
-	TODO: {
-		my $builder = Test::More->builder;
-		my $old_exported_to = $builder->exported_to;
-		$builder->exported_to('main');
+	my $condition = sub {
+		my $j = get_json('/status/stream/server_zones/ssl_failed/');
+		return $j->{ssl}{failed} >= 1
+			&& $j->{sessions}{internal_error} >= 1;
+	};
+	wait_for($condition, 'ssl.failed recorded', 3);
 
-		local $TODO = 'incorrect SSL statistics for failed handshakes';
+	my $got = get_json('/status/stream/server_zones/');
+	my $ok = check_status_zone('stream', 'ssl_failed', $got,
+		{
+			connections => {total => 1},
+			sessions    => {internal_error => 1},
+			ssl         => {failed => 1}
+		},
+		'ssl failed > 0'
+	);
 
-		my $condition = sub {
-			my $j = get_json('/status/stream/server_zones/ssl_failed/');
-			return $j->{ssl}{failed} >= 1
-				&& $j->{sessions}{internal_error} >= 1;
-		};
-		wait_for($condition, 'ssl.failed recorded', 3);
-
-		my $got = get_json('/status/stream/server_zones/');
-		my $ok = check_status_zone('stream', 'ssl_failed', $got,
-			{
-				connections => {total => 1},
-				sessions    => {internal_error => 1},
-				ssl         => {failed => 1}
-			},
-			'ssl failed > 0'
-		);
-
-		unless ($ok) {
-			$STATUS_ZONES{stream}{ssl_failed} = $got->{ssl_failed};
-		}
-
-		$builder->exported_to($old_exported_to);
+	unless ($ok) {
+		$STATUS_ZONES{stream}{ssl_failed} = $got->{ssl_failed};
 	}
 }
 

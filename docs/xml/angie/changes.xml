@@ -9,6 +9,25 @@
 
 <change type="bugfix">
 <para lang="ru">
+чтение тела запроса по HTTP/2 могло завершаться ошибкой 500,
+если директива "http2_body_preread_size" имела разные значения в разных
+блоках server; теперь всегда используется значение, заданное в блоке
+server, к которому относится соединение (блок server по умолчанию
+либо выбранный по SNI).
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+reading of request body in HTTP/2 could fail with a 500 error if the
+"http2_body_preread_size" directive was set to different values in different
+server blocks; the value specified in the server block the connection
+belongs to (the default server block, or the one selected by SNI)
+is now always used.
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 в HTTP/2-модуле при закрытии соединения с активными запросами рабочий
 процесс мог аварийно завершиться.
 Спасибо Андрею Кувшинову за сообщение об ошибке.

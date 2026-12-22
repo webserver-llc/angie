@@ -1149,7 +1149,8 @@ ngx_http_v2_state_read_data(ngx_http_v2_connection_t *h2c, u_char *pos,
         buf = stream->preread;
 
         if (buf == NULL) {
-            h2scf = ngx_http_get_module_srv_conf(r, ngx_http_v2_module);
+            h2scf = ngx_http_get_module_srv_conf(h2c->http_connection->conf_ctx,
+                                                 ngx_http_v2_module);
 
             buf = ngx_create_temp_buf(r->pool, h2scf->preread_size);
             if (buf == NULL) {
@@ -4038,7 +4039,10 @@ ngx_http_v2_read_request_body(ngx_http_request_t *r)
         return rc;
     }
 
-    h2scf = ngx_http_get_module_srv_conf(r, ngx_http_v2_module);
+    h2c = stream->connection;
+
+    h2scf = ngx_http_get_module_srv_conf(h2c->http_connection->conf_ctx,
+                                         ngx_http_v2_module);
     clcf = ngx_http_get_module_loc_conf(r, ngx_http_core_module);
 
     len = r->headers_in.content_length_n;
@@ -4120,15 +4124,12 @@ ngx_http_v2_read_request_body(ngx_http_request_t *r)
     }
 
     if (size) {
-        if (ngx_http_v2_send_window_update(stream->connection,
-                                           stream->node->id, size)
+        if (ngx_http_v2_send_window_update(h2c, stream->node->id, size)
             == NGX_ERROR)
         {
             stream->skip_data = 1;
             return NGX_HTTP_INTERNAL_SERVER_ERROR;
         }
-
-        h2c = stream->connection;
 
         if (!h2c->blocked) {
             if (ngx_http_v2_send_output_queue(h2c) == NGX_ERROR) {

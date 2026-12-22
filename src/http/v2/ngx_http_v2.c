@@ -317,6 +317,8 @@ ngx_http_v2_init(ngx_event_t *rev)
         p = c->buffer->pos;
         end = c->buffer->last;
 
+        h2c->blocked = 1;
+
         do {
             p = h2c->state.handler(h2c, p, end);
 
@@ -328,6 +330,8 @@ ngx_http_v2_init(ngx_event_t *rev)
 
         h2c->total_bytes += p - c->buffer->pos;
         c->buffer->pos = p;
+
+        h2c->blocked = 0;
     }
 
     ngx_http_v2_read_handler(rev);
@@ -447,7 +451,9 @@ ngx_http_v2_read_handler(ngx_event_t *rev)
         return;
     }
 
-    if (h2c->last_out && ngx_http_v2_send_output_queue(h2c) == NGX_ERROR) {
+    if (c->error
+        || (h2c->last_out && ngx_http_v2_send_output_queue(h2c) == NGX_ERROR))
+    {
         ngx_http_v2_finalize_connection(h2c, 0);
         return;
     }
@@ -478,6 +484,11 @@ ngx_http_v2_write_handler(ngx_event_t *wev)
     }
 
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, c->log, 0, "http2 write handler");
+
+    if (c->error) {
+        ngx_http_v2_finalize_connection(h2c, 0);
+        return;
+    }
 
     if (h2c->last_out == NULL && !c->buffered) {
 
@@ -521,6 +532,8 @@ ngx_http_v2_send_output_queue(ngx_http_v2_connection_t *h2c)
     c = h2c->connection;
     wev = c->write;
 
+    out = NULL;
+
     if (c->error) {
         goto error;
     }
@@ -530,7 +543,6 @@ ngx_http_v2_send_output_queue(ngx_http_v2_connection_t *h2c)
     }
 
     cl = NULL;
-    out = NULL;
 
     for (frame = h2c->last_out; frame; frame = fn) {
         frame->last->next = cl;
@@ -612,6 +624,18 @@ ngx_http_v2_send_output_queue(ngx_http_v2_connection_t *h2c)
     return NGX_OK;
 
 error:
+
+    if (out) {
+        frame = NULL;
+
+        for ( /* void */ ; out; out = fn) {
+            fn = out->next;
+            out->next = frame;
+            frame = out;
+        }
+
+        h2c->last_out = frame;
+    }
 
     c->error = 1;
 
@@ -4877,7 +4901,10 @@ ngx_http_v2_finalize_connection(ngx_http_v2_connection_t *h2c,
                 continue;
             }
 
-            stream->waiting = 0;
+            if (stream->waiting) {
+                stream->waiting = 0;
+                ngx_queue_remove(&stream->queue);
+            }
 
             r = stream->request;
             fc = r->connection;
@@ -4890,11 +4917,14 @@ ngx_http_v2_finalize_connection(ngx_http_v2_connection_t *h2c,
                 ev = fc->write;
                 ev->active = 0;
                 ev->ready = 1;
+                ev->handler(ev);
 
-            } else {
-                ev = fc->read;
+                if (node->stream != stream) {
+                    continue;
+                }
             }
 
+            ev = fc->read;
             ev->eof = 1;
             ev->handler(ev);
         }

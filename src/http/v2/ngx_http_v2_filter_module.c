@@ -630,13 +630,13 @@ ngx_http_v2_header_filter(ngx_http_request_t *r)
         return NGX_ERROR;
     }
 
-    ngx_http_v2_queue_blocked_frame(h2c, frame);
-
-    stream->queued++;
-
     if (ngx_http_v2_init_stream(r) != NGX_OK) {
         return NGX_ERROR;
     }
+
+    ngx_http_v2_queue_blocked_frame(h2c, frame);
+
+    stream->queued++;
 
     return ngx_http_v2_filter_send(fc, stream);
 }
@@ -795,13 +795,13 @@ ngx_http_v2_early_hints_filter(ngx_http_request_t *r)
         return NGX_ERROR;
     }
 
-    ngx_http_v2_queue_blocked_frame(h2c, frame);
-
-    stream->queued++;
-
     if (ngx_http_v2_init_stream(r) != NGX_OK) {
         return NGX_ERROR;
     }
+
+    ngx_http_v2_queue_blocked_frame(h2c, frame);
+
+    stream->queued++;
 
     return ngx_http_v2_filter_send(fc, stream);
 }
@@ -821,12 +821,12 @@ ngx_http_v2_init_stream(ngx_http_request_t *r)
         return NGX_OK;
     }
 
-    stream->initialized = 1;
-
     cln = ngx_http_cleanup_add(r, 0);
     if (cln == NULL) {
         return NGX_ERROR;
     }
+
+    stream->initialized = 1;
 
     cln->handler = ngx_http_v2_filter_cleanup;
     cln->data = stream;

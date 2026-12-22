@@ -595,7 +595,8 @@ ngx_stream_ssl_init_connection(ngx_ssl_t *ssl, ngx_connection_t *c)
     rc = ngx_ssl_handshake(c);
 
     if (rc == NGX_ERROR) {
-        return NGX_ERROR;
+        ngx_stream_ssl_handshake_handler(c);
+        return NGX_DONE;
     }
 
     if (rc == NGX_AGAIN) {

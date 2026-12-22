@@ -9,6 +9,21 @@
 
 <change type="bugfix">
 <para lang="ru">
+некоторые неудачные SSL-рукопожатия в stream-модуле (например,
+отклоненные директивой "ssl_reject_handshake") не учитывались
+в счетчике "failed" статистики по SSL, собираемой директивой
+"status_zone".
+</para>
+<para lang="en">
+some failed SSL handshakes in the stream module (for example, those
+rejected with the "ssl_reject_handshake" directive) were not counted
+in the "failed" counter of the SSL statistics collected with the
+"status_zone" directive.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 чтение тела запроса по HTTP/2 могло завершаться ошибкой 500,
 если директива "http2_body_preread_size" имела разные значения в разных
 блоках server; теперь всегда используется значение, заданное в блоке

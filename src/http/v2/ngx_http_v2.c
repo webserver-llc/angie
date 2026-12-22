@@ -4463,6 +4463,16 @@ ngx_http_v2_read_client_request_body_handler(ngx_http_request_t *r)
     window = buf->end - buf->start;
 
     if (h2c->state.stream == stream) {
+        if (window < h2c->state.length) {
+            ngx_log_error(NGX_LOG_ALERT, r->connection->log, 0,
+                          "http2 negative window update");
+
+            stream->skip_data = 1;
+
+            ngx_http_finalize_request(r, NGX_HTTP_INTERNAL_SERVER_ERROR);
+            return;
+        }
+
         window -= h2c->state.length;
     }
 
@@ -4559,6 +4569,13 @@ ngx_http_v2_read_unbuffered_request_body(ngx_http_request_t *r)
     h2c = stream->connection;
 
     if (h2c->state.stream == stream) {
+        if (window < h2c->state.length) {
+            ngx_log_error(NGX_LOG_ALERT, r->connection->log, 0,
+                          "http2 negative window update");
+            stream->skip_data = 1;
+            return NGX_HTTP_INTERNAL_SERVER_ERROR;
+        }
+
         window -= h2c->state.length;
     }
 

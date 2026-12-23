@@ -183,6 +183,21 @@ sub _test_network {
 	return 1;
 }
 
+# under parallel load, the container engine may fail a command with
+# transient errors, such as "disk I/O error: resource temporarily
+# unavailable" in the podman database, hence retries
+sub _retry_system {
+	my ($cmd) = @_;
+
+	for my $attempt (1 .. 3) {
+		return 1 if system($cmd) == 0;
+
+		return 0 if $attempt == 3;
+
+		select undef, undef, undef, 1;
+	}
+}
+
 sub start_containers {
 	my ($self, $count, $labels) = @_;
 
@@ -199,7 +214,7 @@ sub start_containers {
 	# pasta, which can abort with transient errors such as "netlink:
 	# Unexpected sequence number" when many containers are started at
 	# once, so containers are created and started by a few parallel
-	# jobs, and failed container starts are retried
+	# jobs, and failed commands are retried
 
 	for (my $first = 1; $first <= $count; $first += $jobs) {
 		my $last = $first + $jobs - 1;
@@ -225,27 +240,21 @@ sub start_containers {
 			die "Unable to fork(): $!\n" unless defined $pid;
 
 			if ($pid == 0) {
-				system($create_cmd . ' 1>/dev/null') == 0
+				_retry_system($create_cmd . ' 1>/dev/null')
 					or _exit(1);
 
 				foreach my $network (@networks) {
 					my $connect_cmd = "$container_engine network connect"
 						. " $network $container";
 
-					system($connect_cmd . ' 1>/dev/null') == 0
+					_retry_system($connect_cmd . ' 1>/dev/null')
 						or _exit(1);
 				}
 
-				for my $attempt (1 .. 3) {
-					_exit(0)
-						if system($start_cmd . ' 1>/dev/null') == 0;
+				_retry_system($start_cmd . ' 1>/dev/null')
+					or _exit(2);
 
-					last if $attempt == 3;
-
-					select undef, undef, undef, 1;
-				}
-
-				_exit(2);
+				_exit(0);
 			}
 
 			push @pids, [$pid, $container];
@@ -253,7 +262,10 @@ sub start_containers {
 
 		my (@broken, @stopped);
 		foreach my $job (@pids) {
-			waitpid($job->[0], 0);
+			my $waited = waitpid($job->[0], 0);
+
+			die "waitpid($job->[0]) failed: $!\n" if $waited < 0;
+
 			next if $? == 0;
 
 			$? >> 8 == 2
@@ -287,23 +299,56 @@ sub stop_containers {
 	}
 
 	# remove stale containers not connected to any network
-	my $id = join('-', @networks);
+	my $filter = 'name=whoami-' . join('-', @networks) . '-';
+	$self->_remove_containers($filter, $ignore_errors);
+}
+
+sub _remove_network_containers {
+	my ($self, $network, $ignore_errors) = @_;
+	$self->_remove_containers("network=$network", $ignore_errors);
+}
+
+sub _remove_containers {
+	my ($self, $filter, $ignore_errors) = @_;
+
 	my $container_engine = $self->{container_engine};
 	my $list_containers_cmd = $container_engine
-		. " ps -a -q --filter 'name=whoami-$id-'";
+		. " ps -a -q --filter '$filter'";
 
-	if (`$list_containers_cmd` ne '') {
-		system("$container_engine unpause \$($list_containers_cmd)"
-			. ' >/dev/null 2>&1');
+	my $list = `$list_containers_cmd`;
+	return if $? == 0 && $list eq '';
 
-		my $cmd = "$container_engine rm -f \$($list_containers_cmd)";
-		note("remove $container_engine containers:\n$cmd");
+	# a container left frozen by a "pause" would never respond to any
+	# signal, so containers are unpaused first; the command is expected
+	# to fail for normally running containers, the result is ignored
+	my $unpause_cmd = "$container_engine unpause \$($list_containers_cmd)";
 
-		if (system($cmd . ' 1>/dev/null') != 0) {
-			return if `$list_containers_cmd` eq '';
-			diag("cannot remove $container_engine containers");
-		}
+	# "rm -f" kills and removes containers in one operation; this avoids
+	# both the long default "stop" timeout and separate
+	# "stop"/"kill"/"rm" passes
+	my $remove_cmd = "$container_engine rm -f \$($list_containers_cmd)";
+	note("remove $container_engine containers:\n$remove_cmd");
+
+	my $error = '';
+	for my $attempt (1 .. 3) {
+		system($unpause_cmd . ' >/dev/null 2>&1');
+
+		$error = `$remove_cmd 2>&1 1>/dev/null`;
+
+		# the engine may fail to remove some containers with transient
+		# errors such as "disk I/O error: resource temporarily
+		# unavailable" in the podman database, and the listing is the
+		# source of truth here, so removal is retried until the
+		# containers are really gone
+
+		my $list = `$list_containers_cmd`;
+		return if $? == 0 && $list eq '';
+
+		select undef, undef, undef, 1 if $attempt < 3;
 	}
+
+	my $msg = "cannot remove $container_engine containers: $error";
+	$ignore_errors ? diag($msg) : die($msg);
 }
 
 sub _remove_network {
@@ -317,7 +362,6 @@ sub _remove_network {
 	note("remove $container_engine network:\n$cmd");
 
 	my $error = '';
-
 	for (1 .. 5) {
 		$error = `$cmd 2>&1 1>/dev/null`;
 		return 1 if ($? >> 8) == 0;
@@ -359,39 +403,6 @@ sub _disconnect_stale_endpoints {
 	}
 }
 
-sub _remove_network_containers {
-	my ($self, $network, $ignore_errors) = @_;
-
-	my $container_engine = $self->{container_engine};
-
-	my $list_containers_cmd = $container_engine
-		. " ps -a -q --filter 'network=$network'";
-
-	return if `$list_containers_cmd` eq '';
-
-	# a container left frozen by a "pause" would never respond to any
-	# signal, so containers are unpaused first; the command is expected
-	# to fail for normally running containers, the result is ignored
-
-	system("$container_engine unpause \$($list_containers_cmd)"
-		. ' >/dev/null 2>&1');
-
-	# "rm -f" kills and removes containers in one operation; this avoids
-	# both the long default "stop" timeout and separate
-	# "stop"/"kill"/"rm" passes
-
-	my $cmd = "$container_engine rm -f \$($list_containers_cmd)";
-	note("remove $container_engine containers:\n$cmd");
-
-	my $error = `$cmd 2>&1 1>/dev/null`;
-	my $exit_code = $?;
-	if (($exit_code >> 8) != 0) {
-		return if `$list_containers_cmd` eq '';
-		my $msg = "cannot remove $container_engine containers: $error";
-		$ignore_errors ? diag($msg) : die($msg);
-	}
-}
-
 sub pause_containers {
 	my ($self, $cmd) = @_;
 
@@ -428,7 +439,6 @@ sub get_container_networks {
 	my $self = shift;
 
 	my %networks;
-
 	foreach my $network (@{ $self->{networks} }) {
 		my @ips = get_container_ips_per_network($self, $network);
 

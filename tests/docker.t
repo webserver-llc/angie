@@ -175,9 +175,12 @@ sub test_containers {
 	my ($t, $test_params) = @_;
 
 	my $docker_helper = $test_params->{docker_helper};
+	my $container_engine = $docker_helper->{container_engine};
 
 	# containers from the previous subtest may still exist
 	$docker_helper->stop_containers();
+
+	check_no_stale_peers($t, $container_engine);
 
 	$docker_helper->start_containers($test_params->{count}, prepare_labels());
 
@@ -205,22 +208,23 @@ sub test_containers {
 
 	my $expected;
 	while (my ($type, $upstreams) = each %expected_peers) {
+		my %ups;
 		while (my ($upstream_name, $upstream) = each %{ $upstreams }) {
+			my %peers;
 			while (my ($port, $peer) = each %{ $upstream }) {
 				foreach my $ip (@ips) {
 					my $peer_addr = "$ip:$port";
-					$expected->{$type}{$upstream_name}{$peer_addr} =
-						superhashof({
-							%{ $peer },
-							server => $peer_addr,
-							state  => 'up',
-						});
+					$peers{$peer_addr} = superhashof({
+						%{ $peer },
+						server => $peer_addr,
+						state  => 'up',
+					});
 				}
 			}
+			$ups{$upstream_name} = superhashof({peers => \%peers});
 		}
+		$expected->{$type} = superhashof({upstreams => \%ups});
 	}
-
-	my $container_engine = $docker_helper->{container_engine};
 
 	if (check_peers_created($container_engine, $expected)) {
 
@@ -277,30 +281,64 @@ sub prepare_labels {
 	return $labels;
 }
 
+sub check_no_stale_peers {
+	my ($t, $container_engine) = @_;
+
+	# the container engine may drop some events when many containers are
+	# removed at once, and the watcher cannot recover from a lost "die"
+	# event, so stale peers are left in the upstreams; they are reported
+	# here to localize the failure, then Angie is restarted to get a
+	# clean state before the following subtests
+
+	my ($stale_cnt, %stale);
+
+	wait_until {
+		$stale_cnt = 0;
+		undef %stale;
+
+		my $api_status = get_json('/api/status/');
+		return 0 if ref $api_status ne 'HASH';
+
+		while (my ($type, $section) = each %{ $api_status }) {
+			while (my ($uname, $u) = each %{ $section->{upstreams} // {} }) {
+				$stale{$type}{$uname} = [ sort keys %{ $u->{peers} // {} } ];
+				$stale_cnt += scalar @{ $stale{$type}{$uname} };
+			}
+		}
+
+		return !$stale_cnt;
+	} timeout => 5;
+
+	local $TODO = $stale_cnt
+		? "$container_engine container engine may drop some events"
+		: undef;
+
+	is($stale_cnt, 0,
+		"no stale peers after removing $container_engine containers");
+
+	return unless $stale_cnt;
+
+	diag("stale peers left after removing $container_engine containers: ");
+	diag explain(\%stale);
+
+	$t->stop();
+	$t->run();
+}
+
 sub check_peers_created {
 	my ($container_engine, $expected) = @_;
 
 	my ($ok, $stack, $got);
 
 	wait_until {
-		my $api_status = get_json('/api/status/');
-
-		foreach my $type (qw(http stream)) {
-			my $upstreams = $api_status->{$type}{upstreams};
-			while (my ($upstream_name, $upstream) = each %{ $upstreams }) {
-				while (my ($peer_addr, $peer) = each %{ $upstream->{peers} }) {
-					$got->{$type}{$upstream_name}{$peer_addr} = $peer;
-				}
-			}
-		}
-
-		($ok, $stack) = cmp_details($got, $expected);
-		$ok;
+		$got = get_json('/api/status/');
+		($ok, $stack) = cmp_details($got, superhashof($expected));
+		return $ok;
 	};
 
 	unless ($ok) {
 		diag(deep_diag($stack));
-		diag(explain({got => $got}));
+		note(explain({got => $got}));
 	}
 
 	return ok($ok, "all $container_engine peers created");
@@ -309,9 +347,9 @@ sub check_peers_created {
 sub check_peers {
 	my ($container_engine, $expected, $state_expected) = @_;
 
-	while (my ($type, $upstreams) = each %{ $expected }) {
-		while (my ($upstream_name, $upstream) = each %{ $upstreams }) {
-			while (my ($peer_addr, $peer) = each %{ $upstream }) {
+	for my $type_exp (values %{ $expected }) {
+		for my $upstream (values %{ $type_exp->{val}{upstreams} }) {
+			for my $peer (values %{ $upstream->{val}{peers} }) {
 				$peer->{val}{state} = $state_expected;
 			}
 		}
@@ -320,24 +358,14 @@ sub check_peers {
 	my ($ok, $stack, $got);
 
 	wait_until {
-		my $api_status = get_json('/api/status/');
-
-		foreach my $type (qw(http stream)) {
-			my $upstreams = $api_status->{$type}{upstreams};
-			while (my ($upstream_name, $upstream) = each %{ $upstreams }) {
-				while (my ($peer_addr, $peer) = each %{ $upstream->{peers} }) {
-					$got->{$type}{$upstream_name}{$peer_addr} = $peer;
-				}
-			}
-		}
-
-		($ok, $stack) = cmp_details($got, $expected);
-		$ok;
+		$got = get_json('/api/status/');
+		($ok, $stack) = cmp_details($got, superhashof($expected));
+		return $ok;
 	};
 
 	unless ($ok) {
 		diag(deep_diag($stack));
-		diag(explain({got => $got}));
+		note(explain({got => $got}));
 	}
 
 	return ok($ok, "all $container_engine peers are $state_expected");

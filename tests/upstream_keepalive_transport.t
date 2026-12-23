@@ -73,8 +73,9 @@ my %facecode = (
 
 my $plan = 5 * 2 * scalar(@faces) * (@faces - 1);
 
-my $t = Test::Nginx->new()->has(qw/http http_ssl proxy http_v2 http_v3 doh
-	upstream_keepalive socket_ssl/)->has_daemon('openssl')->plan($plan);
+my $t = Test::Nginx->new()->has(qw/http http_ssl proxy http_v2 http_v3 doh/)
+	->has(qw/upstream_keepalive rewrite socket_ssl/)
+	->has_daemon('openssl')->plan($plan);
 
 # Reserve a port to be used by both TCP and UDP backend listeners.
 # The TCP listening socket is served by the multi-protocol backend daemon

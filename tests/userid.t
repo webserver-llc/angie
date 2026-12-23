@@ -27,7 +27,7 @@ use Test::Nginx;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http userid map unix inet6/)
+my $t = Test::Nginx->new()->has(qw/http userid map unix inet6 proxy/)
 	->plan(35);
 
 $t->write_file_expand('nginx.conf', <<'EOF');

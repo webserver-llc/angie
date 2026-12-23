@@ -1,5 +1,6 @@
 #!/usr/bin/perl
 
+# (C) 2026 Web Server LLC
 # (C) Maxim Dounin
 
 # Tests for gunzip filter module.
@@ -24,7 +25,7 @@ select STDOUT; $| = 1;
 eval { require IO::Compress::Gzip; };
 plan(skip_all => "IO::Compress::Gzip not found") if $@;
 
-my $t = Test::Nginx->new()->has(qw/http gunzip proxy gzip_static rewrite/)
+my $t = Test::Nginx->new()->has(qw/http gunzip proxy gzip_static rewrite gzip/)
 	->plan(13);
 
 $t->write_file_expand('nginx.conf', <<'EOF');

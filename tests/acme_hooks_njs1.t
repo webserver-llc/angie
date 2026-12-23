@@ -28,7 +28,7 @@ use Test::Nginx::ACME;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/acme socket_ssl http_ssl njs/)
+my $t = Test::Nginx->new()->has(qw/acme socket_ssl http_ssl njs proxy/)
 	->has_daemon('openssl');
 
 # At the time of writing, NJS crashes on this test

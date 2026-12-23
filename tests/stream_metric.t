@@ -381,9 +381,6 @@ http {
         listen 127.0.0.1:%%PORT_8080%%;
 
         location /api/ {
-            allow 127.0.0.1;
-            deny  all;
-
             location /api/status/ {
                 api /status/;
             }

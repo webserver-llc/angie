@@ -35,7 +35,7 @@ plan(skip_all => 'FCGI not installed') if $@;
 # To restore Pebble's default sleep behavior, set PEBBLE_VA_NOSLEEP to 0.
 $ENV{PEBBLE_VA_NOSLEEP} //= 1;
 
-my $t = Test::Nginx->new()->has(qw/acme http_ssl socket_ssl/)
+my $t = Test::Nginx->new()->has(qw/acme http_ssl socket_ssl fastcgi/)
 	->has_daemon('openssl');
 
 my $has_alpn = !$t->has_module('BoringSSL|AWS-LC|LibreSSL');

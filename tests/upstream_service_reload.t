@@ -26,7 +26,7 @@ use Test::Nginx;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http upstream_zone reload/)->plan(7);
+my $t = Test::Nginx->new()->has(qw/http upstream_zone reload proxy/)->plan(7);
 
 $t->skip_errors_check('crit', "Can't assign requested address")
 	if $^O eq 'freebsd';

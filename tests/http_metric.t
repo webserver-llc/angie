@@ -26,7 +26,7 @@ use constant 'TOLERANCE' => 1e-6;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/http http_api http_metric rewrite/);
+my $t = Test::Nginx->new()->has(qw/http http_api http_metric rewrite access/);
 
 my $conf = <<'EOF'
 

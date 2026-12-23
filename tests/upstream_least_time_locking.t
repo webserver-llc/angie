@@ -24,7 +24,7 @@ select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
 my $t = Test::Nginx->new()
-	->has(qw/upstream_least_time upstream_zone http/)
+	->has(qw/upstream_least_time upstream_zone http proxy/)
 	->plan(2);
 
 $t->write_file_expand('nginx.conf', <<"EOF");

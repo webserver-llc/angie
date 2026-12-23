@@ -30,7 +30,7 @@ my $response = 'OK' x 500;
 
 my $t = Test::Nginx->new()
 	->has(qw/upstream_least_time upstream_zone map/)
-	->has(qw/http http_api perl rewrite/);
+	->has(qw/http http_api perl rewrite proxy/);
 
 # for http_perl_module
 plan(skip_all => 'perl >= 5.6.1 required')

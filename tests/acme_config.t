@@ -21,7 +21,7 @@ use Test::Nginx;
 select STDERR; $| = 1;
 select STDOUT; $| = 1;
 
-my $t = Test::Nginx->new()->has(qw/acme http_ssl/)->plan(17);
+my $t = Test::Nginx->new()->has(qw/acme http_ssl fastcgi/)->plan(17);
 
 # config 1
 

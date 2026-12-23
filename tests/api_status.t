@@ -29,7 +29,7 @@ select STDOUT; $| = 1;
 my $t = Test::Nginx->new()
 	->has(qw/http http_api cache proxy rewrite limit_conn limit_req stream/)
 	->has(qw/upstream_zone stream_upstream_zone upstream_sticky/)
-	->has(qw/stream_upstream_sticky upstream_keepalive/);
+	->has(qw/stream_upstream_sticky upstream_keepalive access/);
 
 $t->write_file_expand('nginx.conf', <<'EOF');
 

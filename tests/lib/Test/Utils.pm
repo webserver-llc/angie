@@ -541,9 +541,19 @@ sub ubuntu24_broken_libheif {
 	my ($t) = @_;
 
 	# the 1.17.6 release itself is fine, only its Ubuntu 24.04 backports
-	# listed here crash worker processes when handling AVIF/HEIC images
+	# crash worker processes when handling AVIF/HEIC images: the
+	# CVE-2026-84449 backport, introduced in 1.17.6-1ubuntu4.9, lost the
+	# NULL guard for the optional out_stride argument of
+	# heif_image_get_plane_readonly(), which libgd 2.3.3 relies on
+	# (https://bugs.launchpad.net/bugs/2194184).
+	#
+	# Rather than enumerating point releases one by one, treat the whole
+	# range starting at the commit's introduction as broken; when an SRU
+	# with a fix is released, set $fixed to its version (or drop this
+	# helper entirely).
 
-	my @broken = qw/ 1.17.6-1ubuntu4.10 1.17.6-1ubuntu4.11 /;
+	my $broken_from = '1.17.6-1ubuntu4.9';
+	my $fixed = undef; # e.g. '1.17.6-1ubuntu4.13', when published
 
 	return 0 if os_release_field('ID') ne 'ubuntu';
 	return 0 if os_release_field('VERSION_ID') ne '24.04';
@@ -587,10 +597,18 @@ sub ubuntu24_broken_libheif {
 
 		next if !defined $libversion;
 
-		return 1 if grep { $_ eq $libversion } @broken;
+		next if !dpkg_version_compare($libversion, 'ge', $broken_from);
+
+		return 1 if !defined $fixed;
+		return 1 if dpkg_version_compare($libversion, 'lt', $fixed);
 	}
 
 	return 0;
+}
+
+sub dpkg_version_compare {
+	my ($a, $op, $b) = @_;
+	return system('dpkg', '--compare-versions', $a, $op, $b) == 0;
 }
 
 1;

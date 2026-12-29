@@ -146,8 +146,14 @@ sub h2_body {
 	my $len = length $body;
 	my $sid = $self->{last_stream};
 
-	if ($len > $self->{conn_window} || $len > $self->{streams}{$sid}) {
-		$self->read(all => [{ type => 'WINDOW_UPDATE' }]);
+	# WINDOW_UPDATE frames can be issued in arbitrary chunks while the
+	# server consumes the request body, so accumulate them until the
+	# window is large enough to hold the whole body
+
+	while ($len > $self->{conn_window} || $len > $self->{streams}{$sid}) {
+		my $frames = $self->read(all => [{ type => 'WINDOW_UPDATE' }]);
+
+		last unless grep { $_->{type} eq 'WINDOW_UPDATE' } @$frames;
 	}
 
 	if ($len > $self->{conn_window} || $len > $self->{streams}{$sid}) {

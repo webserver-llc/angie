@@ -9,6 +9,115 @@
 
 <change type="bugfix">
 <para lang="ru">
+при закрытии HTTP/2-соединения с активными запросами рабочий процесс
+мог аварийно завершиться.<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when an HTTP/2 connection with active requests was being closed, a
+worker process might crash.<br/>
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+если после отмены или завершения HTTP/2-запроса приходили оставшиеся
+заголовки этого запроса, соединение могло ошибочно закрыться целиком
+("[info] client sent zero header name length" или
+"[info] client sent too large header"), что затрагивало и другие
+запросы в нем; теперь такие заголовки игнорируются согласно стандарту либо
+отклоняются по лимиту "large_client_header_buffers".<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when HTTP/2 header fields of a canceled or already completed request
+were still received, the entire connection could be mistakenly closed
+("[info] client sent zero header name length" or "[info] client sent
+too large header"), affecting other requests on it as well; such headers
+are now ignored as the standard requires, or rejected against the
+"large_client_header_buffers" limit.<br/>
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+при закрытии HTTP/2-соединения запросы, ответ по которым еще не был
+передан клиенту, могли не завершиться и на время остаться в рабочем
+процессе, удерживая его ресурсы.<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when an HTTP/2 connection was being closed, requests whose response had
+not yet been fully sent to the client could fail to be finalized,
+remaining in a worker process for some time and holding its resources.<br/>
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+чтение тела запроса по HTTP/2 могло завершаться ошибкой 500,
+если директива "http2_body_preread_size" имела разные значения в
+нескольких блоках server; теперь всегда используется значение, заданное
+в блоке server, к которому относится соединение (блок server по
+умолчанию либо выбранный по SNI).<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+reading of request body in HTTP/2 could fail with a 500 error if the
+"http2_body_preread_size" directive was set to different values in
+several server blocks; the value specified in the server block the connection
+belongs to (the default server block, or the one selected by SNI)
+is now always used.<br/>
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+HTTP/2-соединение могло разорваться с ошибкой сжатия при работе
+с клиентами, которые ограничивали размер таблицы сжатия заголовков
+на старте соединения.
+</para>
+<para lang="en">
+an HTTP/2 connection could be aborted with a compression error when
+working with clients that limited the size of the header compression
+table at the start of the connection.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+при проксировании по HTTP/2 запросы могли завершаться ошибкой 502
+при использовании кэша соединений (директива "keepalive" в блоке
+"upstream"), если проксируемый сервер уже начал завершать
+соединение и новых запросов в нем не принимал (GOAWAY).
+</para>
+<para lang="en">
+when proxying over HTTP/2 with a connections cache (the "keepalive"
+directive in the "upstream" block), requests could fail with a 502
+error if the proxied server had already started closing a cached
+connection and accepted no more requests in it (GOAWAY).
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+если балансировку выполнял сторонний модуль (например, средствами
+модуля Lua), рабочий процесс мог завершиться аварийно;
+проблема появилась в 1.12.0.
+</para>
+<para lang="en">
+when load balancing was performed by a third-party module (for example,
+with the Lua module), the worker process might crash;
+the bug had appeared in 1.12.0.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
 некоторые неудачные SSL-рукопожатия в stream-модуле (например,
 отклоненные директивой "ssl_reject_handshake") не учитывались
 в счетчике "failed" статистики по SSL, собираемой директивой
@@ -24,224 +133,22 @@ in the "failed" counter of the SSL statistics collected with the
 
 <change type="bugfix">
 <para lang="ru">
-чтение тела запроса по HTTP/2 могло завершаться ошибкой 500,
-если директива "http2_body_preread_size" имела разные значения в разных
-блоках server; теперь всегда используется значение, заданное в блоке
-server, к которому относится соединение (блок server по умолчанию
-либо выбранный по SNI).
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-reading of request body in HTTP/2 could fail with a 500 error if the
-"http2_body_preread_size" directive was set to different values in different
-server blocks; the value specified in the server block the connection
-belongs to (the default server block, or the one selected by SNI)
-is now always used.
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-в HTTP/2-модуле при закрытии соединения с активными запросами рабочий
-процесс мог аварийно завершиться.
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-in the HTTP/2 module, when a connection with active requests was being
-closed, a worker process might crash.
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-в HTTP/2-модуле при закрытии соединения запросы с кадрами в очереди вывода
-могли не завершаться и зависать до тайм-аута.
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-in the HTTP/2 module, when a connection was being closed, requests with
-queued output might not be terminated and could hang until a timeout.
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-в модуле mail закрытие SSL-соединения могло задерживаться значением
-директивы "timeout" вместо таймаута SSL shutdown.
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-in the mail module, closing the connection over SSL could be delayed by
-the "timeout" value instead of the SSL shutdown timeout.
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-в модуле mail при неудачной аутентификации сообщение об ошибке могло быть
-отправлено клиенту раньше истечения задержки "Auth-Wait".
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-in the mail module, when authentication failed, the error response might
-be sent to the client before the "Auth-Wait" delay expired.
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-при обработке HTTP/2-заголовков закрытого потока (например,
-отклонённого или сброшенного) соединение могло закрываться с ошибкой
-вместо пропуска оставшихся заголовков; кроме того, размеры пропускаемых
-заголовков могли учитываться некорректно относительно лимита
-"large_client_header_buffers".
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-when processing HTTP/2 headers of a closed stream (for example, a stream
-that was refused or reset), the connection could be closed with an error
-instead of the rest of the headers being skipped; also, the sizes of
-skipped headers could be accounted for incorrectly against the
-"large_client_header_buffers" limit.
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-при обработке HTTP/2-запросов обновление размера динамической таблицы
-HPACK, полученное от клиента до добавления в таблицу первой записи,
-игнорировалось; размер динамической таблицы HPACK мог превышать
-значение, запрошенное клиентом.
-</para>
-<para lang="en">
-when processing requests over HTTP/2, a dynamic table size update
-received from the client before the first entry was added to the table
-was ignored; as a result, the size of the HPACK dynamic table could
-exceed the value requested by the client.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-HTTP/2-прокси мог повторно использовать соединение с проксируемым сервером
-после получения от него фрейма GOAWAY, в результате чего запрос завершался
-ошибкой 502; теперь такое соединение не используется повторно, а запрос
-повторно выполняется на новом соединении
-</para>
-<para lang="en">
-HTTP/2 proxy could reuse a cached upstream connection after receiving
-a GOAWAY frame from the proxied server, resulting in requests failing
-with a 502 error; now such a connection is not reused and the request is
-retried over a new connection.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-при проксировании по HTTP/3 в режиме без буферизации ошибка чтения
-из QUIC-потока могла привести к бесконечному циклу и полной загрузке
-процессора рабочим процессом.
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-when proxying over HTTP/3 in non-buffered mode, a read error on a QUIC
-stream might result in an infinite loop and full CPU usage of a worker
-process.
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-при проксировании по HTTP/3 заголовки ответа с некорректными именами или
-значениями, а также ответы без корректного ":status", не отклонялись и
-могли быть переданы клиенту; теперь такие ответы отклоняются с сообщением
-об ошибке, при указанном "proxy_next_upstream invalid_header" выполняется
-переход к следующему серверу.
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-when proxying over HTTP/3, response headers with invalid names or values
-from a proxied server, as well as responses with a missing or invalid
-":status" header, were not rejected and could be passed to the client as
-is; now such responses are rejected with an error and failover to the next
-upstream is attempted if "proxy_next_upstream invalid_header" is specified.
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-при проксировании по HTTP/3 рабочий процесс мог завершиться аварийно при
-разборе повреждённого кэш-файла.
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-when proxying over HTTP/3, the worker process might crash while parsing
-corrupted cache file.
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-при проксировании по HTTP/3 возможно переполнение буфера, если вычисление
-значения директивы "proxy_method" завершалось ошибкой, что могло привести к
-повреждению памяти рабочего процесса или его аварийному завершению.
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-a buffer overrun might occur when proxying over HTTP/3 if evaluation of the
-"proxy_method" directive value failed, potentially resulting in worker
-process memory corruption or crash.
-Thanks to Andrey Kuvshinov for the error report.
-</para>
-</change>
-
-<change type="security">
-<para lang="ru">
-при использовании ACME-клиентов с проверками домена HTTP-01 и DNS-01
-скомпрометированный ACME-сервер мог приводить к падению рабочего
-процесса.
-</para>
-<para lang="en">
-when ACME clients with HTTP-01 and DNS-01 domain validation were used,
-a compromised ACME server might cause a worker process crash.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-при использовании протокола PROXY версии 1 для соединений с проксируемым
-сервером в модулях stream и mail, при подключении клиента через UNIX-domain
-сокет, заголовок протокола формировался некорректно, и соединение закрывалось;
-проблема появилась в версии 1.11.0.
+при использовании протокола PROXY версии 1 для соединений с
+проксируемым сервером в модуле stream и почтовом прокси-сервере,
+если клиент подключился через UNIX-domain сокет, соединение с
+проксируемым сервером закрывалось сразу после открытия с сообщением
+в логе "[alert] negative size buf in writer";
+проблема появилась в 1.11.0.<br/>
+Спасибо Миро Рызеку за исправление.
 </para>
 <para lang="en">
 when the PROXY protocol version 1 was used for connections to a proxied
-server in the stream and mail modules, if a client was connected over
-a UNIX-domain socket, the protocol header was built incorrectly and the
-connection was closed;
-the bug had appeared in 1.11.0.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-ошибка инициализации TLS на QUIC-соединении при получении Retry-пакета
-могла привести к повреждению памяти рабочего процесса.
-Спасибо Андрею Кувшинову за сообщение об ошибке.
-</para>
-<para lang="en">
-TLS initialization error on a QUIC connection upon receiving a Retry packet
-might lead to worker process memory corruption.
-Thanks to Andrey Kuvshinov for the error report.
+server in the stream module and the Mail proxy module, if a client was
+connected over a UNIX-domain socket, the connection to the proxied
+server was closed immediately after being opened, with the message
+"[alert] negative size buf in writer" logged;
+the bug had appeared in 1.11.0.<br/>
+Thanks to Miro Rýzek for the fix.
 </para>
 </change>
 
@@ -249,97 +156,208 @@ Thanks to Andrey Kuvshinov for the error report.
 <para lang="ru">
 при использовании одного блока "upstream" с "keepalive" в локациях с разными
 протоколами, кэшированное соединение могло ошибочно использоваться в контексте
-другого протокола, что могло привести к падению рабочего процесса.
-спасибо андрею кувшинову за сообщение об ошибке.
+другого протокола, что могло привести к падению рабочего процесса.<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
 </para>
 <para lang="en">
-when a single "upstream" block with "keepalive" was used in locations with
-different protocols, a cached connection could mistakenly be used in the
-context of another protocol, which could lead to a crash of a worker process;
-thanks to andrey kuvshinov for the error report.
+when a single "upstream" block with "keepalive" was used in locations
+with different protocols, a cached connection could mistakenly be used
+in the context of another protocol, which could lead to a crash of a
+worker process.<br/>
+Thanks to Andrey Kuvshinov for the error report.
 </para>
 </change>
 
 <change type="bugfix">
 <para lang="ru">
-при использовании сторонних модулей балансировки, например
-ngx_stream_lua_module, рабочий процесс мог завершиться аварийно;
-проблема появилась в 1.12.0.
+при проксировании ответа от HTTP/3-сервера без буферизации
+(директива "proxy_buffering off") досрочное прекращение ответа
+проксируемым сервером могло привести к зацикливанию рабочего
+процесса, из-за чего он переставал обслуживать другие соединения.<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
 </para>
 <para lang="en">
-when third-party balancing modules such as ngx_stream_lua_module were
-used, the worker process might crash;
-the bug had appeared in 1.12.0.
-</para>
-</change>
-
-<change type="bugfix">
-<para lang="ru">
-при проксировании по HTTP/3 ответ от проксируемого сервера, завершающийся
-блоком трейлеров, отбрасывался целиком: клиент получал пустой ответ, ошибка
-при этом не регистрировалась.  Кроме того, тело ответа меньшего размера, чем
-указано в заголовке "Content-Length", при наличии трейлеров не отклонялось
-как некорректное (RFC 9114, раздел 4.1.2).  Теперь блок трейлеров
-корректно пропускается, а такие ответы отклоняются с сообщением об ошибке.
-</para>
-<para lang="en">
-when proxying over HTTP/3, an upstream response ending with a trailer block
-was discarded entirely: the client received an empty response, and no error
-was logged.  In addition, a response body shorter than specified in the
-"Content-Length" header was not rejected as malformed (RFC 9114, Section
-4.1.2) if followed by a trailer block.  Now the trailer block is properly
-skipped, and such responses are rejected with an error.
+when relaying a response from a proxied HTTP/3 server without
+buffering (the "proxy_buffering off" directive), an early termination
+of the response by the proxied server could cause the worker process to
+enter an infinite loop, no longer serving other connections.<br/>
+Thanks to Andrey Kuvshinov for the error report.
 </para>
 </change>
 
 <change type="bugfix">
 <para lang="ru">
 при проксировании по HTTP/3 в случае получения пустого DATA-фрейма
-в ответе с "Content-Length: 0" в лог ошибок выводилось некорректное
-предупреждение "upstream sent more data than specified", и соединение
-с проксируемым сервером не переиспользовалось.
+в ответе с заголовком "Content-Length: 0" в лог ошибок выводилось
+некорректное предупреждение "[warn] upstream sent more data than
+specified in "Content-Length" header", и соединение с проксируемым
+сервером закрывалось.
 </para>
 <para lang="en">
-when proxying over HTTP/3, if an empty DATA frame was received in a response
-with "Content-Length: 0", an incorrect warning "upstream sent more data than
-specified" was logged, and the connection to the proxied server was not
-reused.
+when proxying over HTTP/3, if an empty DATA frame was received in a
+response with the "Content-Length: 0" header, an incorrect warning
+"[warn] upstream sent more data than specified in "Content-Length"
+header" was logged, and the connection to the proxied server was
+closed.
 </para>
 </change>
 
 <change type="bugfix">
 <para lang="ru">
-при проксировании по HTTP/3 ответы, содержащие больше данных, чем указано в
-заголовке "Content-Length", не отклонялись и могли быть переданы клиенту
-либо отброшены с предупреждением; теперь такие ответы отклоняются с
-сообщением об ошибке.  Кроме того, данные в ответе, который не должен иметь
-тело (204, 304 или ответ на HEAD-запрос; RFC 9110, раздел 6.4.1), теперь
-отбрасываются с предупреждением, а ответ передается клиенту; соединение с
-проксируемым сервером при этом не переиспользуется.  При отсутствии
-буферизации такие данные ранее могли быть переданы клиенту.
+при проксировании по HTTP/3 трейлеры в ответах проксируемого сервера
+обрабатывались неправильно: ответ, завершающийся трейлерами,
+отбрасывался целиком (клиент получал пустой ответ, ошибка при этом не
+регистрировалась), а тело ответа меньшего размера, чем указано в
+заголовке "Content-Length", при наличии трейлеров не отклонялось как
+некорректное (RFC 9114, раздел 4.1.2).
 </para>
 <para lang="en">
-when proxying over HTTP/3, responses with more data than specified in the
-"Content-Length" header were not rejected and could be passed to the client
-or discarded with a warning; now such responses are rejected with an error.
-In addition, data in a response that must not have content (204, 304, or a
-response to a HEAD request; RFC 9110, Section 6.4.1) is now discarded with
-a warning, and the response is delivered to the client; the connection to
-the proxied server is not reused.  Without buffering, such data could
-previously be passed to the client.
+when proxying over HTTP/3, trailers in responses from a proxied server
+were not handled properly: a response ending with trailers was
+discarded entirely (the client received an empty response, and no
+error was logged), and a response body shorter than specified in the
+"Content-Length" header was not rejected as malformed when followed by
+trailers (RFC 9114, Section 4.1.2).
 </para>
 </change>
 
+<change type="bugfix">
+<para lang="ru">
+при проксировании по HTTP/3 размер ответа не контролировался: ответ,
+содержащий больше данных, чем указано в заголовке "Content-Length",
+мог быть передан клиенту, а данные в ответе, который не должен иметь
+тело (204, 304 или ответ на HEAD-запрос; RFC 9110, раздел 6.4.1), в
+режиме без буферизации могли передаваться клиенту.
+</para>
+<para lang="en">
+when proxying over HTTP/3, the response size was not controlled: a
+response with more data than specified in the "Content-Length" header
+could be passed to the client, and data in a response that must not
+have content (204, 304, or a response to a HEAD request; RFC 9110,
+Section 6.4.1) could be passed to the client in non-buffered mode.
+</para>
+</change>
 
 <change type="bugfix">
 <para lang="ru">
-попытка открыть двунаправленный HTTP/3-поток проксируемым сервером
-приводила к падению рабочего процесса.
+при проксировании по HTTP/3 некорректное поведение проксируемого
+сервера (открытие нового потока) могло приводить к падению рабочего
+процесса.<br/>
 Спасибо Андрею Кувшинову за сообщение об ошибке.
 </para>
 <para lang="en">
-an attempt by the proxied server to open a bidirectional HTTP/3 stream
-led to a worker process crash.
+when proxying over HTTP/3, incorrect behavior of a proxied server
+(opening of a new stream) could cause a worker process crash.<br/>
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+при проксировании по HTTP/3 запрос проксируемым сервером
+повторного TLS-рукопожатия (Retry) при нехватке памяти мог приводить
+к повреждению памяти рабочего процесса или его падению.<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when proxying over HTTP/3, a request from a proxied server to restart
+the TLS handshake (Retry) under memory exhaustion could lead to
+worker process memory corruption or a crash.<br/>
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+при проксировании по HTTP/3 некорректные ответы проксируемого
+сервера (с некорректными именами или значениями заголовков, с
+некорректным кодом ответа или без него) не отклонялись и могли
+передаваться клиенту как есть; теперь такие ответы отклоняются как
+некорректные (502), а при "proxy_next_upstream invalid_header" запрос
+передается следующему проксируемому серверу.<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when proxying over HTTP/3, malformed responses from a proxied server
+(with invalid header names or values, or with an invalid or missing
+status code) were not rejected and could be passed to the client as is;
+now such responses are rejected as invalid (a 502 error), and the
+request is passed to the next proxied server if
+"proxy_next_upstream invalid_header" is specified.<br/>
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+при проксировании по HTTP/3, если в директиве "proxy_method" использовались
+переменные и их вычисление завершалось ошибкой, могло произойти
+переполнение буфера, что могло приводить к повреждению памяти рабочего
+процесса или его падению.<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when proxying over HTTP/3, if the "proxy_method" directive used
+variables and their evaluation failed, a buffer overrun could occur,
+which could lead to worker process memory corruption or a crash.<br/>
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+при проксировании по HTTP/3 с включенным кэшированием ("proxy_cache")
+рабочий процесс мог завершиться аварийно при разборе поврежденного
+кэш-файла.<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when proxying over HTTP/3 with caching enabled ("proxy_cache"), the
+worker process might crash while parsing a corrupted cache file.<br/>
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+если в конфигурации одновременно использовались ACME-клиенты с
+разными проверками домена, HTTP-01 и DNS-01, некорректное поведение
+ACME-сервера могло приводить к падению рабочего процесса.<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+when ACME clients with different domain validation methods, HTTP-01
+and DNS-01, were used in a configuration at the same time, a
+misbehaving ACME server could cause a worker process crash.<br/>
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+в почтовом прокси-сервере при неудачной аутентификации сообщение об
+ошибке могло быть отправлено клиенту раньше истечения задержки
+"Auth-Wait", замедляющей повторные попытки входа.<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+in the Mail proxy module, when authentication failed, the error response
+might be sent to the client before the "Auth-Wait" delay had expired,
+improperly speeding up repeated login attempts.<br/>
+Thanks to Andrey Kuvshinov for the error report.
+</para>
+</change>
+
+<change type="bugfix">
+<para lang="ru">
+в почтовом прокси-сервере закрытие TLS-соединения с клиентом после
+неудачной аутентификации могло задерживаться значением директивы
+"timeout".<br/>
+Спасибо Андрею Кувшинову за сообщение об ошибке.
+</para>
+<para lang="en">
+in the Mail proxy module, closing a TLS connection to a client after a
+failed authentication could be delayed by the "timeout" value.<br/>
 Thanks to Andrey Kuvshinov for the error report.
 </para>
 </change>

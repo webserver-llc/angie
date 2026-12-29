@@ -111,10 +111,14 @@ EOF
 $t->run_daemon(\&Test::Nginx::SMTP::smtp_test_daemon);
 $t->run_daemon(\&dns_daemon, port(8970), $t);
 
+# the DNS daemon must be listening before angie starts resolving,
+# otherwise the startup query is lost and resent later
+
+$t->waitforfile($t->testdir . '/' . port(8970));
+
 $t->run();
 
 $t->waitforsocket('127.0.0.1:' . port(8026));
-$t->waitforfile($t->testdir . '/' . port(8970));
 
 ###############################################################################
 

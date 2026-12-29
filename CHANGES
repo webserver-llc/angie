@@ -1,4 +1,133 @@
 
+Changes with Angie 1.12.8                                        29 Dec 2026
+
+    *) Bugfix: when an HTTP/2 connection with active requests was being
+       closed, a worker process might crash.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: when HTTP/2 header fields of a canceled or already completed
+       request were still received, the entire connection could be
+       mistakenly closed ("[info] client sent zero header name length" or
+       "[info] client sent too large header"), affecting other requests on
+       it as well; such headers are now ignored as the standard requires, or
+       rejected against the "large_client_header_buffers" limit.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: when an HTTP/2 connection was being closed, requests whose
+       response had not yet been fully sent to the client could fail to be
+       finalized, remaining in a worker process for some time and holding
+       its resources.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: reading of request body in HTTP/2 could fail with a 500 error
+       if the "http2_body_preread_size" directive was set to different
+       values in several server blocks; the value specified in the server
+       block the connection belongs to (the default server block, or the one
+       selected by SNI) is now always used.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: an HTTP/2 connection could be aborted with a compression
+       error when working with clients that limited the size of the header
+       compression table at the start of the connection.
+
+    *) Bugfix: when proxying over HTTP/2 with a connections cache (the
+       "keepalive" directive in the "upstream" block), requests could fail
+       with a 502 error if the proxied server had already started closing a
+       cached connection and accepted no more requests in it (GOAWAY).
+
+    *) Bugfix: when load balancing was performed by a third-party module
+       (for example, with the Lua module), the worker process might crash;
+       the bug had appeared in 1.12.0.
+
+    *) Bugfix: some failed SSL handshakes in the stream module (for example,
+       those rejected with the "ssl_reject_handshake" directive) were not
+       counted in the "failed" counter of the SSL statistics collected with
+       the "status_zone" directive.
+
+    *) Bugfix: when the PROXY protocol version 1 was used for connections to
+       a proxied server in the stream module and the Mail proxy module, if a
+       client was connected over a UNIX-domain socket, the connection to the
+       proxied server was closed immediately after being opened, with the
+       message "[alert] negative size buf in writer" logged; the bug had
+       appeared in 1.11.0.
+       Thanks to Miro Rýzek for the fix.
+
+    *) Bugfix: when a single "upstream" block with "keepalive" was used in
+       locations with different protocols, a cached connection could
+       mistakenly be used in the context of another protocol, which could
+       lead to a crash of a worker process.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: when relaying a response from a proxied HTTP/3 server without
+       buffering (the "proxy_buffering off" directive), an early termination
+       of the response by the proxied server could cause the worker process
+       to enter an infinite loop, no longer serving other connections.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: when proxying over HTTP/3, if an empty DATA frame was
+       received in a response with the "Content-Length: 0" header, an
+       incorrect warning "[warn] upstream sent more data than specified in
+       "Content-Length" header" was logged, and the connection to the
+       proxied server was closed.
+
+    *) Bugfix: when proxying over HTTP/3, trailers in responses from a
+       proxied server were not handled properly: a response ending with
+       trailers was discarded entirely (the client received an empty
+       response, and no error was logged), and a response body shorter than
+       specified in the "Content-Length" header was not rejected as
+       malformed when followed by trailers (RFC 9114, Section 4.1.2).
+
+    *) Bugfix: when proxying over HTTP/3, the response size was not
+       controlled: a response with more data than specified in the
+       "Content-Length" header could be passed to the client, and data in a
+       response that must not have content (204, 304, or a response to a
+       HEAD request; RFC 9110, Section 6.4.1) could be passed to the client
+       in non-buffered mode.
+
+    *) Bugfix: when proxying over HTTP/3, incorrect behavior of a proxied
+       server (opening of a new stream) could cause a worker process crash.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: when proxying over HTTP/3, a request from a proxied server to
+       restart the TLS handshake (Retry) under memory exhaustion could lead
+       to worker process memory corruption or a crash.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: when proxying over HTTP/3, malformed responses from a proxied
+       server (with invalid header names or values, or with an invalid or
+       missing status code) were not rejected and could be passed to the
+       client as is; now such responses are rejected as invalid (a 502
+       error), and the request is passed to the next proxied server if
+       "proxy_next_upstream invalid_header" is specified.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: when proxying over HTTP/3, if the "proxy_method" directive
+       used variables and their evaluation failed, a buffer overrun could
+       occur, which could lead to worker process memory corruption or a
+       crash.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: when proxying over HTTP/3 with caching enabled
+       ("proxy_cache"), the worker process might crash while parsing a
+       corrupted cache file.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: when ACME clients with different domain validation methods,
+       HTTP-01 and DNS-01, were used in a configuration at the same time, a
+       misbehaving ACME server could cause a worker process crash.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: in the Mail proxy module, when authentication failed, the
+       error response might be sent to the client before the "Auth-Wait"
+       delay had expired, improperly speeding up repeated login attempts.
+       Thanks to Andrey Kuvshinov for the error report.
+
+    *) Bugfix: in the Mail proxy module, closing a TLS connection to a
+       client after a failed authentication could be delayed by the
+       "timeout" value.
+       Thanks to Andrey Kuvshinov for the error report.
+
+
 Changes with Angie 1.12.7                                        15 Dec 2026
 
     *) Security: when HTTP/3 was used, an attacker could cause a worker

@@ -7,7 +7,9 @@
 # DATA frames split into partial frames, and with per-vhost http2 body
 # preread size mismatches.  Stream window accounting is expected to stay
 # consistent: no bogus WINDOW_UPDATE frames are expected to be sent, and
-# body transfer is expected to complete with a correct response.
+# body transfer is expected to complete with a correct response.  DATA
+# frames delivered in several segments are also covered, as window updates
+# may then be issued in arbitrary chunks while a frame is being processed.
 
 ###############################################################################
 
@@ -114,6 +116,7 @@ $t->run();
 
 my %test_cases = (
     'body over window size' => \&over_window,
+    'body over window size, split updates' => \&over_window_split,
     'body at window size' => \&at_window,
     'body split into partial frames' => \&split_frames,
     'mismatched preread size, split frames' => \&mismatch_split,
@@ -144,6 +147,31 @@ skip "$extra->{test_case_name} failed", 5 unless $f;
 		$extra->{test_case_name} . ' - part');
 	is($f->{upload}('y' x 20000, body_more => 1), 'y' x 20000,
 		$extra->{test_case_name} . ' - part 2');
+	is($f->{upload}('z' x 25536), 'z' x 25536,
+		$extra->{test_case_name} . ' - part 3');
+	is($f->{http_end}(), 200, $extra->{test_case_name} . ' - response');
+	cmp_ok($f->{win}(), '<=', 1 << 20, $extra->{test_case_name} . ' - window');
+
+}
+}
+
+# same as above, with the DATA frame of the second part delivered in two
+# segments; window updates issued while the frame is being processed are
+# expected to be accumulated until the window covers the whole body
+
+sub over_window_split {
+	my ($self, $extra) = @_;
+
+	my $f = get_body('/unbuf', 'content-length' => 65536);
+	ok($f, $extra->{test_case_name} . ' - request');
+
+SKIP: {
+skip "$extra->{test_case_name} failed", 5 unless $f;
+
+	is($f->{upload}('x' x 20000, body_more => 1), 'x' x 20000,
+		$extra->{test_case_name} . ' - part');
+	is($f->{upload}('y' x 20000, body_more => 1, split => [ 10000 ]),
+		'y' x 20000, $extra->{test_case_name} . ' - part 2');
 	is($f->{upload}('z' x 25536), 'z' x 25536,
 		$extra->{test_case_name} . ' - part 3');
 	is($f->{http_end}(), 200, $extra->{test_case_name} . ' - response');

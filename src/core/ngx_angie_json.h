@@ -4,8 +4,8 @@
  */
 
 
-#ifndef _NGX_JSON_H_INCLUDED_
-#define _NGX_JSON_H_INCLUDED_
+#ifndef _NGX_ANGIE_JSON_H_INCLUDED_
+#define _NGX_ANGIE_JSON_H_INCLUDED_
 
 
 #include <ngx_config.h>
@@ -115,4 +115,4 @@ ngx_json_end(ngx_json_escape_t *ctx)
 }
 
 
-#endif /* _NGX_JSON_H_INCLUDED_ */
+#endif /* _NGX_ANGIE_JSON_H_INCLUDED_ */

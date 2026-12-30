@@ -4,8 +4,8 @@
  */
 
 
-#ifndef _NGX_DATA_H_INCLUDED_
-#define _NGX_DATA_H_INCLUDED_
+#ifndef _NGX_ANGIE_DATA_H_INCLUDED_
+#define _NGX_ANGIE_DATA_H_INCLUDED_
 
 
 #include <ngx_config.h>
@@ -88,4 +88,4 @@ ngx_data_item_t *ngx_data_new_boolean(ngx_uint_t value, ngx_pool_t *pool);
 ngx_int_t ngx_data_get_string(ngx_str_t *value, ngx_data_item_t *item);
 
 
-#endif /* _NGX_DATA_H_INCLUDED_ */
+#endif /* _NGX_ANGIE_DATA_H_INCLUDED_ */
